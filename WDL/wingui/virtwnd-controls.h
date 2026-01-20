@@ -167,6 +167,7 @@ class WDL_VirtualStaticText : public WDL_VWnd
     void SetColors(int fg=0, int bg=0, bool tint=false) { m_fg=fg; m_bg=bg; m_dotint=tint; }
     void SetMargins(int l, int r) { m_margin_l=l; m_margin_r=r; }
     void SetVMargins(int t, int b) { m_margin_t=t; m_margin_b=b; };
+    void SetMultiLine(char multiline) { m_multiline = multiline; } // 1=multiline, 2=word wrap
     void SetBkImage(WDL_VirtualWnd_BGCfg *bm) { m_bkbm=bm; }
     WDL_VirtualWnd_BGCfg* GetBkImage() { return m_bkbm; }
     void SetWantPreserveTrailingNumber(bool preserve); // if the text ends in a number, make sure the number is always displayed
@@ -181,6 +182,7 @@ class WDL_VirtualStaticText : public WDL_VWnd
     bool m_wantborder;
     bool m_wantsingle;
     bool m_wantabbr;
+    char m_multiline;
     LICE_IFont *m_font,*m_vfont;
     WDL_FastString m_text;
     bool m_didvert; // true if text was drawn vertically on the last paint

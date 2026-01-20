@@ -711,6 +711,7 @@ WDL_VirtualStaticText::WDL_VirtualStaticText()
   m_margin_t=m_margin_b=0;
   m_fg=m_bg=0;
   m_wantborder=false;
+  m_multiline = 0;
   m_vfont=m_font=0;
   m_align=-1;
   m_wantsingle=false;
@@ -871,18 +872,19 @@ void WDL_VirtualStaticText::OnPaint(LICE_IBitmap *drawbm, int origin_x, int orig
     r.top += m_margin_t * rscale / WDL_VWND_SCALEBASE;
     r.bottom -= m_margin_b * rscale / WDL_VWND_SCALEBASE;
 
-    m_didvert=m_vfont && (r.right-r.left)<(r.bottom-r.top)/2;
+    m_didvert=m_vfont && !m_multiline && (r.right-r.left)<(r.bottom-r.top)/2;
     LICE_IFont *font = m_didvert ? m_vfont : m_font;
 
     if (font)
     {
       font->SetBkMode(TRANSPARENT);    
 
+      const int drawflag = m_multiline>=2 ? DT_WORDBREAK : m_multiline==0 ? DT_SINGLELINE : 0;
       m_didalign=m_align;
-      if (m_didalign==0)
+      if (m_didalign==0 && !m_multiline)
       {
         RECT r2={0,0,0,0};
-        font->DrawText(drawbm,m_text.Get(),-1,&r2,DT_SINGLELINE|DT_NOPREFIX|DT_CALCRECT);
+        font->DrawText(drawbm,m_text.Get(),-1,&r2,drawflag|DT_NOPREFIX|DT_CALCRECT);
         if (m_didvert)
         {
          if (r2.bottom > r.bottom-r.top) m_didalign=-1;
@@ -893,7 +895,7 @@ void WDL_VirtualStaticText::OnPaint(LICE_IBitmap *drawbm, int origin_x, int orig
         }
       }
 
-      int dtflags=DT_SINGLELINE|DT_NOPREFIX;
+      int dtflags=drawflag|DT_NOPREFIX;
 
       if (m_didvert)
       {
@@ -902,7 +904,7 @@ void WDL_VirtualStaticText::OnPaint(LICE_IBitmap *drawbm, int origin_x, int orig
         else if (m_didalign > 0) dtflags |= DT_BOTTOM;
         else dtflags |= DT_VCENTER;
       }
-      else
+      else if (!m_multiline)
       {
         dtflags|=DT_VCENTER;
 
@@ -917,7 +919,7 @@ void WDL_VirtualStaticText::OnPaint(LICE_IBitmap *drawbm, int origin_x, int orig
       char abbrbuf[64];
       abbrbuf[0]=0;
 
-      if (m_wantabbr)
+      if (m_wantabbr && !m_multiline)
       {
         if (len && txt[len-1] > 0 && isdigit_safe(txt[len-1]))
         {
