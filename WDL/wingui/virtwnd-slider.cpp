@@ -711,10 +711,14 @@ bool WDL_VirtualSlider::ProcessMouseClick(int xpos, int ypos, bool *_wantKnob, i
     xpos = xpos * rscale / WDL_VWND_SCALEBASE;
     ypos = ypos * rscale / WDL_VWND_SCALEBASE;
 
+    const bool scaled = rscale > WDL_VWND_SCALEBASE;
     if (isVert)
     {
-      moveOffset = ypos - (viewh - bm_h - ((double)((m_pos - m_minr) * (viewh - bm_h)) / (double)rsize));
-      if (moveOffset < 0.0 || moveOffset >= bm_h)
+      const double handlepos = (double)(viewh - bm_h) - (double)((m_pos - m_minr) * (viewh - bm_h)) / (double)rsize;
+      moveOffset = (double)ypos - handlepos;
+      const double adj = scaled ? (1.0 - (double)ypos / (double)viewh) * (double)bm_h : (double)(bm_h/2);
+      const double tol = scaled ? (double)bm_h : (double)(bm_h/2);
+      if (fabs(handlepos - (double)ypos + adj) > tol)
       {
         clickedHandle = false;
         moveOffset = bm_h/2;
@@ -724,8 +728,12 @@ bool WDL_VirtualSlider::ProcessMouseClick(int xpos, int ypos, bool *_wantKnob, i
     }
     else
     {
-      moveOffset = xpos - (((double)((m_pos - m_minr) * (vieww - bm_w)) / (double)rsize));
-      if (moveOffset < 0.0 || moveOffset >= bm_w)
+      const double handlepos = (double)((m_pos - m_minr) * (vieww - bm_w)) / (double)rsize;
+      moveOffset = (double)xpos - handlepos;
+      const double adj = scaled ? (1.0 - (double)xpos / (double)vieww) * (double)bm_w : (double)(bm_w/2);
+      const double tol = scaled ? (double)bm_w : (double)(bm_w/2);
+      wdl_log("%d %f %f %f\n", xpos, handlepos, adj, tol);
+      if (fabs(handlepos - (double)xpos + adj) > tol)
       {
         clickedHandle = false;
         moveOffset = bm_w/2;
