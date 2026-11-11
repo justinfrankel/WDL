@@ -22,6 +22,10 @@
 
 #include <glib.h>
 #include <glib-unix.h>
+#include <wayland-client-core.h>
+#ifdef SWELL_RUNTIME_IMPORTS
+#include <wlclient-imports.h>
+#endif
 #include <wayland-client.h>
 #include <wayland-server-protocol.h>
 #include <xkbcommon/xkbcommon-keysyms.h>
@@ -80,6 +84,7 @@
 #include "../mutex.h"
 
 #ifdef SWELL_RUNTIME_IMPORTS
+#include <wayland-imports.h>
 #define SWELL_DEFINE_IMPORTS
 #include <xwayland-imports.h>
 #undef SWELL_DEFINE_IMPORTS
