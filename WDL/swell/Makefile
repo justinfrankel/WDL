@@ -149,6 +149,7 @@ $(IMPORT_DIR)/%-imports.h: imports/%.imports imports/generate.awk force-imports 
 	cmp -s $@.tmp $@ || mv $@.tmp $@
 	$(RM) $@.i $@.tmp
 
+swell-xwayland-bridge.o: swell-dynload.h $(IMPORT_DIR)/xwayland-imports.h
 ifndef NOGDK
 swell-generic-gdk.o: swell-dynload.h $(IMPORT_DIR)/gdk-imports.h
 swell-gdi-lice.o: swell-dynload.h $(IMPORT_DIR)/pixbuf-imports.h
