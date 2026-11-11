@@ -120,7 +120,7 @@ ifndef NOGDK
     endif
   endif
   CFLAGS += -DSWELL_RUNTIME_IMPORTS -DSWELL_LICE_GDI -I$(IMPORT_DIR) -iquote .
-  CFLAGS += $(shell $(PKG_CONFIG) --cflags x11 xi gio-2.0 cairo gdk-pixbuf-2.0 pango gl)
+  CFLAGS += $(shell $(PKG_CONFIG) --cflags x11-xcb xcb-icccm xcb-xinput gio-2.0 cairo gdk-pixbuf-2.0 pango gl)
   OBJS += $(LICE_OBJS)
 
   ifndef NOFREETYPE
