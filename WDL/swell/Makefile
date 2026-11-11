@@ -113,6 +113,19 @@ ifndef NOGDK
   ifdef GDK2
     CFLAGS += -DSWELL_TARGET_GDK=2 $(shell $(PKG_CONFIG) --cflags gdk-2.0)
   else
+    ifdef WAYLAND
+      WAYLAND_PACKAGES := 'wayland-client >= 1.22' wayland-cursor wayland-egl xkbcommon 'glib-2.0 >= 2.68' gio-2.0 gio-unix-2.0 \
+        cairo libdecor-0 epoxy egl xcb-keysyms xcb-randr xcb-damage \
+        xcb-shape xcb-shm xcb-dri3 xcb-sync xcb-composite xcb-ewmh xcb-xtest xcb-record \
+        xcb-xfixes xcb-xkb xcb-image xcb-renderutil xcb-res libdrm
+      CFLAGS += -DSWELL_TARGET_WAYLAND $(shell $(PKG_CONFIG) --cflags $(WAYLAND_PACKAGES))
+      WAYLAND_OBJS += swell-generic-wayland.o swell-xwayland-bridge.o
+      SWELL_OBJS += $(WAYLAND_OBJS) wayland-core-protocol.o
+      WAYLAND_SCANNER ?= wayland-scanner
+      WAYLAND_PROTOCOLS_DIR := $(shell $(PKG_CONFIG) --variable=pkgdatadir wayland-protocols)
+      WAYLAND_PROTOCOLS := xdg-shell text-input-unstable-v3 xdg-activation-v1 xdg-toplevel-drag-v1 viewporter fractional-scale-v1 xdg-output-unstable-v1 cursor-shape-v1 pointer-warp-v1 pointer-constraints-unstable-v1 relative-pointer-unstable-v1 tablet-unstable-v2
+      SWELL_OBJS += $(addsuffix -protocol.o,$(WAYLAND_PROTOCOLS))
+    endif
     ifndef SWELL_GDK_ONLY
       CFLAGS += -DSWELL_TARGET_GDK=3 $(shell $(PKG_CONFIG) --cflags gtk+-3.0) -DSWELL_SUPPORT_GTK
     else
@@ -149,7 +162,7 @@ $(IMPORT_DIR)/%-imports.h: imports/%.imports imports/generate.awk force-imports 
 	cmp -s $@.tmp $@ || mv $@.tmp $@
 	$(RM) $@.i $@.tmp
 
-swell-xwayland-bridge.o: swell-dynload.h $(IMPORT_DIR)/xwayland-imports.h
+swell-xwayland-bridge.o: $(IMPORT_DIR)/xwayland-imports.h
 ifndef NOGDK
 swell-generic-gdk.o: swell-dynload.h $(IMPORT_DIR)/gdk-imports.h
 swell-gdi-lice.o: swell-dynload.h $(IMPORT_DIR)/pixbuf-imports.h
@@ -183,5 +196,34 @@ libSwell.colortheme: swell-gdi-generic.cpp $(SWELL_HEADERS)
 IMPORT_HEADERS = $(patsubst imports/%.imports,$(IMPORT_DIR)/%-imports.h,$(wildcard imports/*.imports))
 
 clean: 
-	-rm -f -- $(OBJS) libSwell$(DLL_EXT) make-theme libSwell.colortheme
+	-rm -f -- $(OBJS) libSwell$(DLL_EXT) make-theme libSwell.colortheme wayland-core-protocol.c $(addsuffix -client-protocol.h,$(WAYLAND_PROTOCOLS)) $(addsuffix -protocol.c,$(WAYLAND_PROTOCOLS))
 	$(RM) $(IMPORT_HEADERS) $(IMPORT_HEADERS:%=%.i) $(IMPORT_HEADERS:%=%.tmp)
+
+ifdef WAYLAND
+ifndef NOGDK
+ifndef GDK2
+$(WAYLAND_OBJS): CXXFLAGS += -std=c++17
+$(WAYLAND_OBJS): $(SWELL_HEADERS) swell-dynload.h swell-wayland.h swell-xwayland-bridge.h \
+  $(IMPORT_DIR)/wlclient-imports.h $(IMPORT_DIR)/wayland-imports.h $(addsuffix -client-protocol.h,$(WAYLAND_PROTOCOLS))
+wayland-core-protocol.c: $(shell $(PKG_CONFIG) --variable=pkgdatadir wayland-client)/wayland.xml
+xdg-shell-client-protocol.h xdg-shell-protocol.c: $(WAYLAND_PROTOCOLS_DIR)/stable/xdg-shell/xdg-shell.xml
+text-input-unstable-v3-client-protocol.h text-input-unstable-v3-protocol.c: $(WAYLAND_PROTOCOLS_DIR)/unstable/text-input/text-input-unstable-v3.xml
+xdg-activation-v1-client-protocol.h xdg-activation-v1-protocol.c: $(WAYLAND_PROTOCOLS_DIR)/staging/xdg-activation/xdg-activation-v1.xml
+xdg-toplevel-drag-v1-client-protocol.h xdg-toplevel-drag-v1-protocol.c: $(WAYLAND_PROTOCOLS_DIR)/staging/xdg-toplevel-drag/xdg-toplevel-drag-v1.xml
+viewporter-client-protocol.h viewporter-protocol.c: $(WAYLAND_PROTOCOLS_DIR)/stable/viewporter/viewporter.xml
+fractional-scale-v1-client-protocol.h fractional-scale-v1-protocol.c: $(WAYLAND_PROTOCOLS_DIR)/staging/fractional-scale/fractional-scale-v1.xml
+xdg-output-unstable-v1-client-protocol.h xdg-output-unstable-v1-protocol.c: $(WAYLAND_PROTOCOLS_DIR)/unstable/xdg-output/xdg-output-unstable-v1.xml
+cursor-shape-v1-client-protocol.h cursor-shape-v1-protocol.c: $(WAYLAND_PROTOCOLS_DIR)/staging/cursor-shape/cursor-shape-v1.xml
+pointer-warp-v1-client-protocol.h pointer-warp-v1-protocol.c: $(WAYLAND_PROTOCOLS_DIR)/staging/pointer-warp/pointer-warp-v1.xml
+pointer-constraints-unstable-v1-client-protocol.h pointer-constraints-unstable-v1-protocol.c: $(WAYLAND_PROTOCOLS_DIR)/unstable/pointer-constraints/pointer-constraints-unstable-v1.xml
+relative-pointer-unstable-v1-client-protocol.h relative-pointer-unstable-v1-protocol.c: $(WAYLAND_PROTOCOLS_DIR)/unstable/relative-pointer/relative-pointer-unstable-v1.xml
+tablet-unstable-v2-client-protocol.h tablet-unstable-v2-protocol.c: $(WAYLAND_PROTOCOLS_DIR)/unstable/tablet/tablet-unstable-v2.xml
+%-client-protocol.h:
+	$(WAYLAND_SCANNER) client-header $< $@
+%-protocol.c:
+	$(WAYLAND_SCANNER) private-code $< $@
+%-protocol.o: %-protocol.c
+	$(CC) $(CFLAGS) -c -o $@ $<
+endif
+endif
+endif

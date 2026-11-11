@@ -187,7 +187,7 @@ int SWELL_DialogBox(SWELL_DialogResourceIndex *reshead, const char *resid, HWND 
     modalDlgRet r = { hwnd,false, -1 };
     s_modalDialogs.Add(&r);
 
-    if (s_spare && s_spare_style == hwnd->m_style)
+    if (s_spare && s_spare_style == hwnd->m_style && swell_oswindow_can_reuse())
     {
       if (s_spare_timer) 
       {
@@ -254,6 +254,7 @@ int SWELL_DialogBox(SWELL_DialogResourceIndex *reshead, const char *resid, HWND 
       Sleep(10);
     }
     ret=r.ret;
+    swell_oswindow_end_modal(hwnd);
     s_modalDialogs.DeletePtr(&r);
 
     a = SWELL_topwindows;

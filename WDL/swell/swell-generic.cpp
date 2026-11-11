@@ -29,10 +29,13 @@
 #ifdef SWELL_TARGET_GDK
 #include "../mutex.h"
 #endif
+#include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #define SWELL_PLATFORM_ADDRESS(ret, name, args, call) name##_headless,
 static const SWELL_Platform headless_platform = {
+  "headless",
   SWELL_PLATFORM_API(SWELL_PLATFORM_ADDRESS)
   SWELL_PLATFORM_BITMAP_API(SWELL_PLATFORM_ADDRESS)
 };
@@ -41,15 +44,47 @@ static const SWELL_Platform headless_platform = {
 #ifdef SWELL_TARGET_GDK
 #define SWELL_PLATFORM_ADDRESS(ret, name, args, call) name##_gdk,
 static const SWELL_Platform gdk_platform = {
+  "x11",
+  SWELL_PLATFORM_API(SWELL_PLATFORM_ADDRESS)
+  SWELL_PLATFORM_BITMAP_API(SWELL_PLATFORM_ADDRESS)
+};
+#undef SWELL_PLATFORM_ADDRESS
+#ifdef SWELL_TARGET_WAYLAND
+#define SWELL_PLATFORM_ADDRESS(ret, name, args, call) name##_wayland,
+static const SWELL_Platform wayland_platform = {
+  "wayland",
   SWELL_PLATFORM_API(SWELL_PLATFORM_ADDRESS)
   SWELL_PLATFORM_BITMAP_API(SWELL_PLATFORM_ADDRESS)
 };
 #undef SWELL_PLATFORM_ADDRESS
 
+static bool prefer_wayland()
+{
+  const char *display = getenv("WAYLAND_DISPLAY");
+  const char *socket = getenv("WAYLAND_SOCKET");
+  const bool available = (display && *display) || (socket && *socket);
+  const char *backend = getenv("GDK_BACKEND");
+  if (!backend || !*backend) return available;
+  while (*backend)
+  {
+    const char *end = strchr(backend, ',');
+    const size_t len = end ? (size_t)(end - backend) : strlen(backend);
+    if (len == 3 && !memcmp(backend, "x11", 3)) return false;
+    if (len == 7 && !memcmp(backend, "wayland", 7)) return true;
+    if (len == 1 && *backend == '*') return available;
+    if (!end) break;
+    backend = end + 1;
+  }
+  return false;
+}
+#endif
+
 static const SWELL_Platform *active_platform;
+#endif
 
 static const SWELL_Platform *init_platform(int *argc, char ***argv)
 {
+#ifdef SWELL_TARGET_GDK
   static WDL_Mutex mutex;
   WDL_MutexLock lock(&mutex);
   static const SWELL_Platform *platform;
@@ -59,13 +94,22 @@ static const SWELL_Platform *init_platform(int *argc, char ***argv)
   if (headless && atoi(headless)) platform = &headless_platform;
   else
   {
-    platform = &gdk_platform;
-    if (!swell_gdk_init(argc, argv)) platform = &headless_platform;
+#ifdef SWELL_TARGET_WAYLAND
+    platform = &wayland_platform;
+    if (!prefer_wayland() || !swell_wayland_init())
+#endif
+    {
+      platform = &gdk_platform;
+      if (!swell_gdk_init(argc, argv)) platform = &headless_platform;
+    }
   }
   __atomic_store_n(&active_platform, platform, __ATOMIC_RELEASE);
+#else
+  const SWELL_Platform *platform = &headless_platform;
+#endif
+  fprintf(stderr, "SWELL: Selected %s backend\n", platform->name);
   return platform;
 }
-#endif
 
 static const SWELL_Platform *get_platform(int *argc = NULL, char ***argv = NULL)
 {
@@ -73,7 +117,8 @@ static const SWELL_Platform *get_platform(int *argc = NULL, char ***argv = NULL)
   const SWELL_Platform *platform = __atomic_load_n(&active_platform, __ATOMIC_ACQUIRE);
   return platform ? platform : init_platform(argc, argv);
 #else
-  return &headless_platform;
+  static const SWELL_Platform *const platform = init_platform(argc, argv);
+  return platform;
 #endif
 }
 
@@ -96,9 +141,18 @@ void SWELL_Register_Cursor_Resource(const char *id, const char *name, int x, int
   SWELL_curmodule_cursorresource_head = r;
 }
 
+bool swell_platform_is_wayland()
+{
+#ifdef SWELL_TARGET_WAYLAND
+  return get_platform() == &wayland_platform;
+#else
+  return false;
+#endif
+}
+
 bool SWELL_load_gtk()
 {
-#ifdef SWELL_SUPPORT_GTK
+#if defined(SWELL_SUPPORT_GTK) || defined(SWELL_TARGET_WAYLAND)
   return get_platform() != &headless_platform && SWELL_load_gtk_gdk();
 #else
   return false;
