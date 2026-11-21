@@ -161,6 +161,9 @@ g_desktop_app_info_get_startup_wm_class
 g_desktop_app_info_get_type
 
 "libglib-2.0.so.0"
+#if defined(SWELL_WAYLAND_VST3) && (!defined(G_ATOMIC_LOCK_FREE) || !defined(__GCC_HAVE_SYNC_COMPARE_AND_SWAP_4))
+g_atomic_int_add
+#endif
 g_ascii_strcasecmp
 g_convert
 g_filename_from_uri
@@ -179,6 +182,7 @@ g_source_destroy
 g_source_is_destroyed
 g_source_new
 g_source_remove
+g_source_set_callback
 g_source_set_can_recurse
 g_source_unref
 g_str_has_suffix
@@ -191,6 +195,7 @@ g_timeout_add_full
 g_timeout_add_seconds
 g_unix_fd_add
 g_unix_fd_add_full
+g_unix_fd_source_new
 g_uri_list_extract_uris
 g_utf8_make_valid
 g_utf8_pointer_to_offset
