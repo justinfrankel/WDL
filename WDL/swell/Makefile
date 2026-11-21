@@ -14,6 +14,7 @@ ifeq ($(ARCH), aarch64)
 endif
 
 PKG_CONFIG = pkg-config
+OBJDUMP ?= objdump
 IMPORT_DIR := build/imports
 
 COMPILER=GCC
@@ -118,12 +119,18 @@ ifndef NOGDK
         cairo libdecor-0 epoxy egl xcb-keysyms xcb-randr xcb-damage \
         xcb-shape xcb-shm xcb-dri3 xcb-sync xcb-composite xcb-ewmh xcb-xtest xcb-record \
         xcb-xfixes xcb-xkb xcb-image xcb-renderutil xcb-res libdrm
+      WAYLAND_PROTOCOLS := xdg-shell text-input-unstable-v3 xdg-activation-v1 xdg-toplevel-drag-v1 viewporter fractional-scale-v1 xdg-output-unstable-v1 cursor-shape-v1 pointer-warp-v1 pointer-constraints-unstable-v1 relative-pointer-unstable-v1 tablet-unstable-v2
+      ifdef VST3_SDK
+        WAYLAND_PACKAGES += 'wayland-server >= 1.22' libffi
+        WAYLAND_PROTOCOLS += linux-dmabuf-v1 linux-drm-syncobj-v1
+        CFLAGS += -DSWELL_WAYLAND_VST3
+        WAYLAND_OBJS += swell-vst3-wayland.o swell-wayland-delegate.o
+      endif
       CFLAGS += -DSWELL_TARGET_WAYLAND $(shell $(PKG_CONFIG) --cflags $(WAYLAND_PACKAGES))
       WAYLAND_OBJS += swell-generic-wayland.o swell-xwayland-bridge.o
       SWELL_OBJS += $(WAYLAND_OBJS) wayland-core-protocol.o
       WAYLAND_SCANNER ?= wayland-scanner
       WAYLAND_PROTOCOLS_DIR := $(shell $(PKG_CONFIG) --variable=pkgdatadir wayland-protocols)
-      WAYLAND_PROTOCOLS := xdg-shell text-input-unstable-v3 xdg-activation-v1 xdg-toplevel-drag-v1 viewporter fractional-scale-v1 xdg-output-unstable-v1 cursor-shape-v1 pointer-warp-v1 pointer-constraints-unstable-v1 relative-pointer-unstable-v1 tablet-unstable-v2
       SWELL_OBJS += $(addsuffix -protocol.o,$(WAYLAND_PROTOCOLS))
     endif
     ifndef SWELL_GDK_ONLY
@@ -202,9 +209,21 @@ clean:
 ifdef WAYLAND
 ifndef NOGDK
 ifndef GDK2
+ifdef VST3_SDK
+LIBFFI_LIBDIR = $(or $(shell $(PKG_CONFIG) --variable=toolexeclibdir libffi),$(shell $(PKG_CONFIG) --variable=libdir libffi))
+LIBFFI_SONAME = $(shell $(OBJDUMP) -p "$(LIBFFI_LIBDIR)/libffi.so" | awk '$$1=="SONAME" {print $$2}')
+$(IMPORT_DIR)/ffi-imports.h: CFLAGS += -DSWELL_LIBFFI_SONAME='"$(or $(LIBFFI_SONAME),$(error cannot determine the libffi SONAME))"'
+swell-wayland-delegate.o: $(IMPORT_DIR)/wlserver-imports.h
+swell-vst3-wayland.o: $(IMPORT_DIR)/ffi-imports.h
+swell-vst3-wayland.o: CXXFLAGS += -isystem "$(VST3_SDK)"
+swell.o $(WAYLAND_OBJS): swell-vst3-wayland.h
+endif
 $(WAYLAND_OBJS): CXXFLAGS += -std=c++17
 $(WAYLAND_OBJS): $(SWELL_HEADERS) swell-dynload.h swell-wayland.h swell-xwayland-bridge.h \
   $(IMPORT_DIR)/wlclient-imports.h $(IMPORT_DIR)/wayland-imports.h $(addsuffix -client-protocol.h,$(WAYLAND_PROTOCOLS))
+linux-dmabuf-v1-client-protocol.h linux-dmabuf-v1-protocol.c: $(WAYLAND_PROTOCOLS_DIR)/stable/linux-dmabuf/linux-dmabuf-v1.xml
+linux-drm-syncobj-v1-client-protocol.h linux-drm-syncobj-v1-protocol.c: $(WAYLAND_PROTOCOLS_DIR)/staging/linux-drm-syncobj/linux-drm-syncobj-v1.xml
+$(IMPORT_DIR)/wayland-imports.h: CFLAGS += -imacros glib.h
 wayland-core-protocol.c: $(shell $(PKG_CONFIG) --variable=pkgdatadir wayland-client)/wayland.xml
 xdg-shell-client-protocol.h xdg-shell-protocol.c: $(WAYLAND_PROTOCOLS_DIR)/stable/xdg-shell/xdg-shell.xml
 text-input-unstable-v3-client-protocol.h text-input-unstable-v3-protocol.c: $(WAYLAND_PROTOCOLS_DIR)/unstable/text-input/text-input-unstable-v3.xml
