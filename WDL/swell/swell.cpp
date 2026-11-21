@@ -1235,6 +1235,11 @@ void *SWELL_ExtendedAPI(const char *key, void *v)
   else if (!strcmp(key,"SWELL_DDrop_onDragEnter")) { *(void **)&SWELL_DDrop_onDragEnter = v; return v; }
   else if (!strcmp(key,"SWELL_DDrop_getDroppedFileTargetPath")) { *(void **)&SWELL_DDrop_getDroppedFileTargetPath = v; return v; }
   else if (!strcmp(key,"focusrectcolor")) { g_swell_focusrect_color = (int *)v; return &g_swell_focusrect_color; }
+#ifdef SWELL_TARGET_WAYLAND
+  else if (!strcmp(key,"CreateWaylandBridgeWindow")) { return swell_wayland_bridge_available() ? (void *)swell_wayland_create_bridge_window : NULL; }
+  else if (!strcmp(key,"openWaylandConnection")) { return swell_wayland_open_connection(); }
+  else if (!strcmp(key,"closeWaylandConnection")) { return swell_wayland_close_connection(v) ? (void *)"OK" : NULL; }
+#endif
   return NULL;
 }
 

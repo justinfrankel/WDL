@@ -46,6 +46,9 @@ static inline int swell_wayland_output_scale(int physical, int logical, int inte
   return integer_scale * SWELL_WAYLAND_SCALE_ONE;
 }
 
+struct wl_display;
+struct wl_interface;
+struct wl_proxy;
 struct wl_surface;
 
 enum SWELL_WaylandSurfaceRole { SWELL_WAYLAND_TOPLEVEL, SWELL_WAYLAND_POPUP, SWELL_WAYLAND_SUBSURFACE, SWELL_WAYLAND_DRAG_ICON };
@@ -57,3 +60,13 @@ void swell_wayland_view_destroy(SWELL_WaylandView *view);
 void swell_wayland_view_cancel_input(SWELL_WaylandView *view);
 void swell_wayland_view_move(SWELL_WaylandView *view, const RECT *rect);
 void swell_wayland_view_show(SWELL_WaylandView *view, bool visible);
+
+bool swell_wayland_send_clipboard(const char *type, int fd);
+bool swell_load_wlserver();
+wl_display *swell_wayland_client_open(wl_display *session);
+bool swell_wayland_client_close(wl_display *client);
+wl_proxy *swell_wayland_client_share(wl_display *client, wl_proxy *object, const wl_interface *type, HWND hwnd);
+void swell_wayland_client_forget(wl_proxy *object);
+HWND swell_wayland_client_window(wl_surface *surface);
+void swell_wayland_client_pointer_enter(wl_surface *surface, uint32_t seat, uint32_t serial);
+void swell_wayland_default_cursor(HWND hwnd);

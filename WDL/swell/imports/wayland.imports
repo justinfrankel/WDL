@@ -152,12 +152,16 @@ g_idle_add_full
 g_list_free_full
 g_main_context_default
 g_main_context_iteration
+g_main_context_new
+g_main_context_unref
+g_main_context_wakeup
 g_source_add_poll
 g_source_attach
 g_source_destroy
 g_source_is_destroyed
 g_source_new
 g_source_remove
+g_source_set_callback
 g_source_set_can_recurse
 g_source_unref
 g_str_has_suffix
@@ -170,6 +174,7 @@ g_timeout_add_full
 g_timeout_add_seconds
 g_unix_fd_add
 g_unix_fd_add_full
+g_unix_fd_source_new
 g_uri_list_extract_uris
 g_utf8_make_valid
 g_utf8_pointer_to_offset

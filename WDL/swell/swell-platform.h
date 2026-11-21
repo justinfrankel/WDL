@@ -110,6 +110,10 @@ SWELL_PLATFORM_BITMAP_API(SWELL_PLATFORM_DECLARE)
 #undef SWELL_PLATFORM_DECLARE
 #define SWELL_PLATFORM_DECLARE(ret, name, args, call) ret name##_wayland args;
 bool swell_wayland_init();
+bool swell_wayland_bridge_available();
+HWND swell_wayland_create_bridge_window(HWND parent, const RECT *rect);
+void *swell_wayland_open_connection();
+bool swell_wayland_close_connection(void *client);
 bool swell_wayland_window_command(HWND hwnd, WPARAM command);
 SWELL_PLATFORM_API(SWELL_PLATFORM_DECLARE)
 SWELL_PLATFORM_BITMAP_API(SWELL_PLATFORM_DECLARE)

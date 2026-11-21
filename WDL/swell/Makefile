@@ -114,14 +114,14 @@ ifndef NOGDK
     CFLAGS += -DSWELL_TARGET_GDK=2 $(shell $(PKG_CONFIG) --cflags gdk-2.0)
   else
     ifdef WAYLAND
-      WAYLAND_PACKAGES := 'wayland-client >= 1.22' wayland-cursor wayland-egl xkbcommon 'glib-2.0 >= 2.68' gio-2.0 gio-unix-2.0 \
+      WAYLAND_PACKAGES := 'wayland-client >= 1.22' 'wayland-server >= 1.22' wayland-cursor wayland-egl xkbcommon 'glib-2.0 >= 2.68' gio-2.0 gio-unix-2.0 \
         cairo libdecor-0 epoxy egl
       CFLAGS += -DSWELL_TARGET_WAYLAND $(shell $(PKG_CONFIG) --cflags $(WAYLAND_PACKAGES))
-      WAYLAND_OBJS += swell-generic-wayland.o
+      WAYLAND_OBJS += swell-generic-wayland.o swell-wayland-delegate.o
       SWELL_OBJS += $(WAYLAND_OBJS) wayland-core-protocol.o
       WAYLAND_SCANNER ?= wayland-scanner
       WAYLAND_PROTOCOLS_DIR := $(shell $(PKG_CONFIG) --variable=pkgdatadir wayland-protocols)
-      WAYLAND_PROTOCOLS := xdg-shell text-input-unstable-v3 xdg-activation-v1 xdg-toplevel-drag-v1 viewporter fractional-scale-v1 xdg-output-unstable-v1 cursor-shape-v1 pointer-warp-v1 tablet-unstable-v2
+      WAYLAND_PROTOCOLS := xdg-shell text-input-unstable-v3 xdg-activation-v1 xdg-toplevel-drag-v1 viewporter fractional-scale-v1 xdg-output-unstable-v1 cursor-shape-v1 pointer-warp-v1 tablet-unstable-v2 linux-dmabuf-v1 linux-drm-syncobj-v1
       SWELL_OBJS += $(addsuffix -protocol.o,$(WAYLAND_PROTOCOLS))
     endif
     ifndef SWELL_GDK_ONLY
@@ -203,6 +203,9 @@ ifndef GDK2
 $(WAYLAND_OBJS): CXXFLAGS += -std=c++17
 $(WAYLAND_OBJS): $(SWELL_HEADERS) swell-dynload.h swell-wayland.h \
   $(IMPORT_DIR)/wlclient-imports.h $(IMPORT_DIR)/wayland-imports.h $(addsuffix -client-protocol.h,$(WAYLAND_PROTOCOLS))
+swell-wayland-delegate.o: $(IMPORT_DIR)/wlserver-imports.h
+linux-dmabuf-v1-client-protocol.h linux-dmabuf-v1-protocol.c: $(WAYLAND_PROTOCOLS_DIR)/stable/linux-dmabuf/linux-dmabuf-v1.xml
+linux-drm-syncobj-v1-client-protocol.h linux-drm-syncobj-v1-protocol.c: $(WAYLAND_PROTOCOLS_DIR)/staging/linux-drm-syncobj/linux-drm-syncobj-v1.xml
 wayland-core-protocol.c: $(shell $(PKG_CONFIG) --variable=pkgdatadir wayland-client)/wayland.xml
 xdg-shell-client-protocol.h xdg-shell-protocol.c: $(WAYLAND_PROTOCOLS_DIR)/stable/xdg-shell/xdg-shell.xml
 text-input-unstable-v3-client-protocol.h text-input-unstable-v3-protocol.c: $(WAYLAND_PROTOCOLS_DIR)/unstable/text-input/text-input-unstable-v3.xml
