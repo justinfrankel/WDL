@@ -591,6 +591,33 @@ static id<MTLDevice> mtl_def_device()
 
 #endif
 
+struct swell_dropfiles_rec
+{
+  swell_dropfiles_rec(SWELL_hwndChild *slf, HANDLE h) : view([slf retain]), buf(h) { }
+  ~swell_dropfiles_rec()
+  {
+    [view release];
+    GlobalFree(buf);
+  }
+
+  SWELL_hwndChild *view;
+  HANDLE buf;
+};
+
+static WDL_PtrList<swell_dropfiles_rec> s_dropfile_list;
+static void swell_dropfiles_timer(HWND hwnd, UINT uMsg, UINT_PTR event, DWORD t)
+{
+  KillTimer(hwnd,event);
+  WDL_PtrList<swell_dropfiles_rec> l;
+  l.SwapContentsWith(&s_dropfile_list);
+  for (int i = 0; i < l.GetSize(); i ++)
+  {
+    swell_dropfiles_rec *rec = l.Get(i);
+    [rec->view onSwellMessage:WM_DROPFILES p1:(WPARAM)rec->buf p2:0];
+    delete rec;
+  }
+}
+
 @implementation SWELL_hwndChild : NSView 
 
 - (NSMenu *)textView:(NSTextView *)view
@@ -2156,8 +2183,10 @@ static void MakeGestureInfo(NSEvent* evt, GESTUREINFO* gi, HWND hwnd, int type)
   
   if (!retG)
   {
-    [self onSwellMessage:WM_DROPFILES p1:(WPARAM)gobj p2:0];
-    GlobalFree(gobj);
+    // need to return immediately if the WM_DROPFILES handler runs modal UI
+    const bool need_timer = s_dropfile_list.GetSize()==0;
+    s_dropfile_list.Add(new swell_dropfiles_rec(self,gobj));
+    if (need_timer) SetTimer(NULL,0,1,swell_dropfiles_timer);
   }
   
   return gobj;
