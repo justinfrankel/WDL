@@ -547,7 +547,7 @@ HCURSOR SWELL_LoadCursor(const char *_idx)
   if (_idx == IDC_SIZEWE) return (HCURSOR)[NSCursor resizeLeftRightCursor];
   if (_idx == IDC_SIZENS) return (HCURSOR)[NSCursor resizeUpDownCursor];
   if (_idx == IDC_ARROW) return (HCURSOR)[NSCursor arrowCursor];
-  if (_idx == IDC_HAND) return (HCURSOR)[NSCursor openHandCursor];
+  if (_idx == IDC_HAND) return (HCURSOR)[NSCursor pointingHandCursor];
   if (_idx == IDC_UPARROW) return (HCURSOR)[NSCursor resizeUpCursor];
   if (_idx == IDC_IBEAM) return (HCURSOR)[NSCursor IBeamCursor];
   
