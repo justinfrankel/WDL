@@ -3864,7 +3864,7 @@ HCURSOR SWELL_LoadCursor(const char *_idx)
   else if (_idx == IDC_SIZEWE) def =  GDK_RIGHT_SIDE;
   else if (_idx == IDC_SIZENS) def = GDK_TOP_SIDE;
   else if (_idx == IDC_ARROW) def = GDK_LEFT_PTR;
-  else if (_idx == IDC_HAND) def = GDK_HAND1;
+  else if (_idx == IDC_HAND) def = GDK_HAND2;
   else if (_idx == IDC_UPARROW) def = GDK_CENTER_PTR;
   else if (_idx == IDC_IBEAM) def = GDK_XTERM;
   else 
