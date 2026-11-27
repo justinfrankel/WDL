@@ -60,7 +60,7 @@ extern void (*swell_gtk_im_context_set_client_window)(GtkIMContext *context, Gdk
 extern void (*swell_gtk_im_context_set_surrounding)(GtkIMContext *context,  const gchar *text, gint len, gint cursor_index);
 GtkIMContext *swell_ime_context;
 HWND swell_ime_target;
-static int swell_ime_preedit_state;
+static int swell_ime_preedit_cursor;
 static gchar *swell_ime_preedit_str;
 static void ime_commit_cb(GtkIMContext *im_context, const gchar *str, gpointer user_data);
 static void ime_preedit_changed_cb(GtkIMContext *im_context, gpointer user_data);
@@ -399,20 +399,18 @@ LRESULT SendMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
 
     SWELL_MessageQueue_Clear(hwnd);
     // send WM_DESTROY to all children
-    HWND tmp=hwnd->m_children;
-    while (tmp)
+    for (int owned = 0; owned < 2; ++owned)
     {
-      HWND old = tmp;
-      tmp=tmp->m_next;
-      SendMessage(old,WM_DESTROY,0,0);
-    }
-    {
-      tmp=hwnd->m_owned_list;
-      while (tmp)
+      WDL_PtrList<HWND__> windows;
+      for (HWND h = owned ? hwnd->m_owned_list : hwnd->m_children; h;
+           h = owned ? h->m_owned_next : h->m_next)
+        if (windows.Add(h)) h->Retain();
+      for (int i = 0; i < windows.GetSize(); ++i)
       {
-        HWND old = tmp;
-        tmp=tmp->m_owned_next;
-        if (!IsModalDialogBox(old)) SendMessage(old,WM_DESTROY,0,0);
+        HWND h = windows.Get(i);
+        if (owned ? h->m_owner == hwnd && !IsModalDialogBox(h) : h->m_parent == hwnd)
+          SendMessage(h,WM_DESTROY,0,0);
+        h->Release();
       }
     }
     if (SWELL_focused_oswindow && SWELL_focused_oswindow == hwnd->m_oswindow)
@@ -645,12 +643,15 @@ void ScreenToClient(HWND hwnd, POINT *pt)
   HWND tmp=hwnd;
   while (tmp)
   {
+    tmp->Retain();
     NCCALCSIZE_PARAMS p = {{ tmp->m_position, }, };
     if (tmp->m_wndproc) tmp->m_wndproc(tmp,WM_NCCALCSIZE,0,(LPARAM)&p);
 
     pt->x -= p.rgrc[0].left;
     pt->y -= p.rgrc[0].top;
-    tmp = tmp->m_parent;
+    HWND next = tmp->m_hashaddestroy ? NULL : tmp->m_parent;
+    tmp->Release();
+    tmp = next;
   }
 }
 
@@ -661,11 +662,14 @@ void ClientToScreen(HWND hwnd, POINT *pt)
   HWND tmp=hwnd;
   while (tmp)
   {
+    tmp->Retain();
     NCCALCSIZE_PARAMS p={{tmp->m_position, }, };
     if (tmp->m_wndproc) tmp->m_wndproc(tmp,WM_NCCALCSIZE,0,(LPARAM)&p);
     pt->x += p.rgrc[0].left;
     pt->y += p.rgrc[0].top;
-    tmp = tmp->m_parent;
+    HWND next = tmp->m_hashaddestroy ? NULL : tmp->m_parent;
+    tmp->Release();
+    tmp = next;
   }
 }
 
@@ -698,6 +702,7 @@ void GetClientRect(HWND hwnd, RECT *r)
 void SetWindowPos(HWND hwnd, HWND zorder, int x, int y, int cx, int cy, int flags)
 {
   if (WDL_NOT_NORMALLY(!hwnd)) return;
+  hwnd->Retain();
  // todo: handle SWP_SHOWWINDOW
   RECT f = hwnd->m_position;
   int reposflag = 0;
@@ -778,23 +783,37 @@ void SetWindowPos(HWND hwnd, HWND zorder, int x, int y, int cx, int cy, int flag
     else
     {
       if (reposflag&2) SendMessage(hwnd,WM_SIZE,SIZE_RESTORED,0);
-      InvalidateRect(hwnd->m_parent ? hwnd->m_parent : hwnd,NULL,FALSE);
+      if (!hwnd->m_hashaddestroy)
+        InvalidateRect(hwnd->m_parent ? hwnd->m_parent : hwnd,NULL,FALSE);
     }
   }
-  swell_oswindow_postresize(hwnd,f);
+  if (!hwnd->m_hashaddestroy) swell_oswindow_postresize(hwnd,f);
+  hwnd->Release();
 }
 
 
+static void swell_enum_snapshot(HWND hwnd, WDL_PtrList<HWND__> &windows, bool children)
+{
+  for (; hwnd; hwnd = hwnd->m_next)
+  {
+    if (windows.Add(hwnd)) hwnd->Retain();
+    if (children) swell_enum_snapshot(hwnd->m_children, windows, true);
+  }
+}
+
 BOOL EnumWindows(BOOL (*proc)(HWND, LPARAM), LPARAM lp)
 {
-  HWND h = SWELL_topwindows;
   if (!proc) return FALSE;
-  while (h)
+  WDL_PtrList<HWND__> windows;
+  swell_enum_snapshot(SWELL_topwindows, windows, false);
+  BOOL result = TRUE;
+  for (int i = 0; i < windows.GetSize(); ++i)
   {
-    if (!proc(h,lp)) return FALSE;
-    h = h->m_next;
+    HWND h = windows.Get(i);
+    if (result && !h->m_hashaddestroy && !h->m_parent && !proc(h,lp)) result = FALSE;
+    h->Release();
   }
-  return TRUE;
+  return result;
 }
 
 HWND GetWindow(HWND hwnd, int what)
@@ -1853,6 +1872,7 @@ struct __SWELL_editControlState
     sel1=sel2=-1; 
     cursor_pos=0;
     scroll_x=scroll_y=0;
+    wheel_remainder=0;
     max_height=0;
     max_width=0;
     cache_linelen_strlen = cache_linelen_w = 0;
@@ -1863,7 +1883,7 @@ struct __SWELL_editControlState
   int cursor_pos, sel1,sel2; // in character pos (*not* bytepos)
   int cursor_state;
   int cursor_timer;
-  int scroll_x, scroll_y;
+  int scroll_x, scroll_y, wheel_remainder;
   int max_height; // only used in multiline
   int max_width; 
 
@@ -2661,7 +2681,9 @@ static LRESULT WINAPI editWindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM 
         const int viewsz = r.bottom;
         const int totalsz=es->max_height + g_swell_ctheme.scrollbar_width;
 
-        const int amt = ((short)HIWORD(wParam))/-2;
+        es->wheel_remainder += (short)HIWORD(wParam);
+        const int amt = es->wheel_remainder / -2;
+        es->wheel_remainder %= 2;
 
         const int oldscroll = es->scroll_y;
         es->scroll_y += amt;
@@ -3907,11 +3929,16 @@ popupMenu:
         int amt = ((short)HIWORD(wParam));
         if (GetAsyncKeyState(VK_SHIFT)&0x8000)
         {
+          s->editstate.wheel_remainder = 0;
           if (amt<0) amt=-1;
           else if (amt>0) amt=1;
         }
         else
-          amt /= 120;
+        {
+          s->editstate.wheel_remainder += amt;
+          amt = s->editstate.wheel_remainder / 120;
+          s->editstate.wheel_remainder %= 120;
+        }
 
         if (amt)
         {
@@ -4038,6 +4065,7 @@ struct listViewState
     m_owner_data_size = ownerData ? 0 : -1;
     m_last_row_height = 0;
     m_scroll_x=m_scroll_y=0;
+    m_wheel_remainder[0]=m_wheel_remainder[1]=0;
     m_capmode_state=LISTVIEW_CAP_NONE;
     m_capmode_data1=0;
     m_capmode_data2=0;
@@ -4103,6 +4131,7 @@ struct listViewState
 
   ListViewCapMode m_capmode_state;
   int m_scroll_x,m_scroll_y, m_capmode_data1,m_capmode_data2;
+  int m_wheel_remainder[2];
   int m_extended_style;
 
   int m_fastclick_mask;
@@ -4305,10 +4334,15 @@ static LRESULT listViewWindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPa
       if ((GetAsyncKeyState(VK_CONTROL)&0x8000) || (GetAsyncKeyState(VK_MENU)&0x8000)) break; // pass modified mousewheel to parent
 
       {
-        const int amt = ((short)HIWORD(wParam))/40;
-        if (amt && lvs)
+        if (!lvs) return 1;
+        const bool horizontal = ((GetAsyncKeyState(VK_SHIFT) ^ (msg==WM_MOUSEHWHEEL?0x8000:0))&0x8000)!=0;
+        int &remainder = lvs->m_wheel_remainder[horizontal ? 1 : 0];
+        remainder += (short)HIWORD(wParam);
+        const int amt = remainder / 40;
+        remainder %= 40;
+        if (amt)
         {
-          if ((GetAsyncKeyState(VK_SHIFT) ^ (msg==WM_MOUSEHWHEEL?0x8000:0))&0x8000)
+          if (horizontal)
           {
             const int oldscroll = lvs->m_scroll_x;
             lvs->m_scroll_x -= amt*4;
@@ -5517,7 +5551,7 @@ struct treeViewState
   { 
     m_sel=NULL;
     m_last_row_height=0;
-    m_scroll_x=m_scroll_y=m_capmode=0;
+    m_scroll_x=m_scroll_y=m_capmode=m_wheel_remainder=0;
     m_root.m_state = TVIS_EXPANDED;
     m_root.m_haschildren=true;
   }
@@ -5792,7 +5826,7 @@ next_item_in_parent:
   HTREEITEM m_sel;
   int m_last_row_height;
 
-  int m_scroll_x,m_scroll_y;
+  int m_scroll_x,m_scroll_y,m_wheel_remainder;
 
   int m_capmode; // HIWORD is 0 for normal (then LOWORD gets 1 set if drag began), 1 for scroll (LOWORD has ypos)
 };
@@ -5807,8 +5841,11 @@ static LRESULT treeViewWindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPa
       if ((GetAsyncKeyState(VK_CONTROL)&0x8000) || (GetAsyncKeyState(VK_MENU)&0x8000)) break; // pass modified mousewheel to parent
 
       {
-        const int amt = ((short)HIWORD(wParam))/40;
-        if (amt && tvs)
+        if (!tvs) return 1;
+        tvs->m_wheel_remainder += (short)HIWORD(wParam);
+        const int amt = tvs->m_wheel_remainder / 40;
+        tvs->m_wheel_remainder %= 40;
+        if (amt)
         {
           const int oldscroll = tvs->m_scroll_y;
           tvs->m_scroll_y -= amt*tvs->m_last_row_height;
@@ -7063,11 +7100,18 @@ HWND ChildWindowFromPoint(HWND h, POINT p)
 
   for(;;)
   {
-    HWND h2=h->m_children;
     RECT sr;
 
+    h->Retain();
     NCCALCSIZE_PARAMS tr={{h->m_position,},};
     if (h->m_wndproc) h->m_wndproc(h,WM_NCCALCSIZE,0,(LPARAM)&tr);
+    if (h->m_hashaddestroy)
+    {
+      h->Release();
+      return NULL;
+    }
+    h->Release();
+    HWND h2=h->m_children;
     r.left += tr.rgrc[0].left - h->m_position.left;
     r.top += tr.rgrc[0].top - h->m_position.top;
 
@@ -7100,29 +7144,38 @@ HWND ChildWindowFromPoint(HWND h, POINT p)
 
 static bool isHitTestOpaque(HWND h, const POINT p)
 {
-  return h->m_visible && HTTRANSPARENT != SendMessage(h, WM_NCHITTEST, 0, MAKELPARAM(p.x, p.y));
+  return !h->m_hashaddestroy && h->m_visible &&
+    HTTRANSPARENT != SendMessage(h, WM_NCHITTEST, 0, MAKELPARAM(p.x, p.y)) &&
+    !h->m_hashaddestroy && h->m_visible;
 }
 
 static HWND recurseOwnedWindowHitTest(HWND h, POINT p, int maxdepth)
 {
   RECT r;
   GetWindowContentViewRect(h,&r);
-  if (!PtInRect(&r,p)) return NULL;
+  if (h->m_hashaddestroy || !PtInRect(&r,p)) return NULL;
 
   // check any owned windows first, as they are always above our window
-  if (h->m_owned_list && maxdepth > 0)
+  HWND hit = NULL;
+  if (maxdepth > 0)
   {
-    HWND owned = h->m_owned_list;
-    while (owned)
+    WDL_PtrList<HWND__> windows;
+    for (HWND owned = h->m_owned_list; owned; owned = owned->m_owned_next)
+      if (windows.Add(owned)) owned->Retain();
+    for (int i = 0; i < windows.GetSize(); ++i)
     {
-      if (isHitTestOpaque(owned, p))
+      HWND owned = windows.Get(i);
+      if (!hit && !h->m_hashaddestroy && owned->m_owner == h && isHitTestOpaque(owned, p) &&
+          !h->m_hashaddestroy && owned->m_owner == h)
       {
-        HWND hit = recurseOwnedWindowHitTest(owned,p,maxdepth-1);
-        if (hit) return hit;
+        hit = recurseOwnedWindowHitTest(owned,p,maxdepth-1);
+        if (h->m_hashaddestroy || owned->m_owner != h) hit = NULL;
       }
-      owned = owned->m_owned_next;
+      owned->Release();
     }
   }
+  if (hit) return hit;
+  if (h->m_hashaddestroy) return NULL;
   p.x -= r.left;
   p.y -= r.top;
   return ChildWindowFromPoint(h,p);
@@ -7130,17 +7183,21 @@ static HWND recurseOwnedWindowHitTest(HWND h, POINT p, int maxdepth)
 
 HWND WindowFromPoint(POINT p)
 {
-  HWND h = SWELL_topwindows;
-  while (h)
+  WDL_PtrList<HWND__> windows;
+  for (HWND h = SWELL_topwindows; h; h = h->m_next)
+    if (windows.Add(h)) h->Retain();
+  HWND hit = NULL;
+  for (int i = 0; i < windows.GetSize(); ++i)
   {
-    if (isHitTestOpaque(h, p))
+    HWND h = windows.Get(i);
+    if (!hit && !h->m_parent && isHitTestOpaque(h, p) && !h->m_parent)
     {
-      HWND hit = recurseOwnedWindowHitTest(h,p,20);
-      if (hit) return hit;
+      hit = recurseOwnedWindowHitTest(h,p,20);
+      if (h->m_hashaddestroy || h->m_parent) hit = NULL;
     }
-    h = h->m_next;
+    h->Release();
   }
-  return NULL;
+  return hit;
 }
 
 #ifdef _DEBUG
@@ -7183,7 +7240,13 @@ BOOL InvalidateRect(HWND hwnd, const RECT *r, int eraseBk)
     NCCALCSIZE_PARAMS tr;
     memset(&tr,0,sizeof(tr));
     tr.rgrc[0] = ncrect;
-    if (h->m_wndproc) h->m_wndproc(h,WM_NCCALCSIZE,0,(LPARAM)&tr);
+    hwnd->Retain();
+    h->Retain();
+    SendMessage(h,WM_NCCALCSIZE,0,(LPARAM)&tr);
+    const bool destroyed = h->m_hashaddestroy || hwnd->m_hashaddestroy;
+    h->Release();
+    hwnd->Release();
+    if (destroyed) return FALSE;
 
     WinOffsetRect(&rect,tr.rgrc[0].left, tr.rgrc[0].top);
 
@@ -8538,16 +8601,21 @@ BOOL Header_SetItem(HWND h, int col, HDITEM* hi)
 
 BOOL EnumChildWindows(HWND hwnd, BOOL (*cwEnumFunc)(HWND,LPARAM),LPARAM lParam)
 {
-  if (WDL_NORMALLY(hwnd) && hwnd->m_children)
+  if (!cwEnumFunc) return FALSE;
+  if (!WDL_NORMALLY(hwnd)) return TRUE;
+  hwnd->Retain();
+  WDL_PtrList<HWND__> windows;
+  swell_enum_snapshot(hwnd->m_children, windows, true);
+  BOOL result = TRUE;
+  for (int i = 0; i < windows.GetSize(); ++i)
   {
-    HWND n=hwnd->m_children;
-    while (n)
-    {
-      if (!cwEnumFunc(n,lParam) || !EnumChildWindows(n,cwEnumFunc,lParam)) return FALSE;
-      n = n->m_next;
-    }
+    HWND h = windows.Get(i);
+    if (result && !hwnd->m_hashaddestroy && !h->m_hashaddestroy && IsChild(hwnd,h) &&
+        !cwEnumFunc(h,lParam)) result = FALSE;
+    h->Release();
   }
-  return TRUE;
+  hwnd->Release();
+  return result;
 }
 
 void SWELL_GetDesiredControlSize(HWND hwnd, RECT *r)
@@ -8721,13 +8789,16 @@ void SWELL_DrawFocusRect(HWND hwndPar, RECT *rct, void **handle)
 
 void SWELL_BroadcastMessage(UINT uMsg, WPARAM wParam, LPARAM lParam)
 {
-  HWND h = SWELL_topwindows;
-  while (h) 
-  { 
+  WDL_PtrList<HWND__> windows;
+  for (HWND h = SWELL_topwindows; h; h = h->m_next)
+    if (windows.Add(h)) h->Retain();
+  for (int i = 0; i < windows.GetSize(); ++i)
+  {
+    HWND h = windows.Get(i);
     SendMessage(h,uMsg,wParam,lParam);
-    if (uMsg == WM_DISPLAYCHANGE)
+    if (uMsg == WM_DISPLAYCHANGE && !h->m_hashaddestroy)
       InvalidateRect(h,NULL,FALSE);
-    h = h->m_next;
+    h->Release();
   }
 }
 
@@ -8923,18 +8994,20 @@ static int swell_im_hwnd_want(HWND hwnd)
 static void ime_commit_cb(GtkIMContext *im_context, const gchar *str, gpointer user_data)
 {
   HWND hwnd = swell_ime_target;
-  if (!hwnd) return;
-
-  const char *p = str;
-  while (*p)
+  if (!hwnd || !str) return;
+  WDL_FastString committed;
+  committed.Set(str);
+  str = committed.Get();
+  hwnd->Retain();
+  while (*str && !hwnd->m_hashaddestroy && swell_ime_target == hwnd)
   {
     int codepoint = 0;
-    int charlen = wdl_utf8_parsechar(p, &codepoint);
-    if (charlen < 1)
-      break;
+    const int charlen = wdl_utf8_parsechar(str, &codepoint);
+    if (charlen < 1) break;
     SendMessage(hwnd, WM_CHAR, (WPARAM)codepoint, 1);
-    p += charlen;
+    str += charlen;
   }
+  hwnd->Release();
 }
 
 static void ime_preedit_changed_cb(GtkIMContext *im_context, gpointer user_data)
@@ -8948,7 +9021,7 @@ static void ime_preedit_changed_cb(GtkIMContext *im_context, gpointer user_data)
   gint cursor_pos = 0;
   swell_gtk_im_context_get_preedit_string(im_context, &preedit_text, &attrs, &cursor_pos);
 
-  swell_ime_preedit_state = preedit_text && *preedit_text ? 1 : 0;
+  swell_ime_preedit_cursor = preedit_text ? wdl_clamp(cursor_pos, 0, WDL_utf8_get_charlen(preedit_text)) : 0;
   g_free(swell_ime_preedit_str);
   swell_ime_preedit_str = preedit_text;
   if (preedit_text && *preedit_text) InvalidateRect(hwnd, NULL, FALSE);
@@ -8961,7 +9034,7 @@ static void ime_preedit_end_cb(GtkIMContext *im_context, gpointer user_data) // 
   HWND hwnd = swell_ime_target;
   if (!hwnd) return;
 
-  swell_ime_preedit_state=0;
+  swell_ime_preedit_cursor=0;
   g_free(swell_ime_preedit_str);
   swell_ime_preedit_str=NULL;
   InvalidateRect(hwnd, NULL, FALSE);
@@ -8993,70 +9066,95 @@ static gboolean ime_retrieve_surrounding_cb(GtkIMContext *im_context, gpointer u
 static gboolean ime_delete_surrounding_cb(GtkIMContext *im_context, int offset, int n_chars, gpointer user_data)
 {
   HWND hwnd = swell_ime_target;
-  if (!hwnd) return false;
+  if (!hwnd || hwnd->m_hashaddestroy || n_chars < 0 || (hwnd->m_style & ES_READONLY)) return false;
+  const int type = swell_im_hwnd_want(hwnd);
+  __SWELL_editControlState *es = NULL;
+  if (type == 2 && hwnd->m_private_data)
+    es = &((__SWELL_ComboBoxInternalState*)hwnd->m_private_data)->editstate;
+  else if (type == 1)
+    es = (__SWELL_editControlState*)hwnd->m_private_data;
+  if (!es || (type == 2 && (hwnd->m_style & CBS_DROPDOWNLIST) == CBS_DROPDOWNLIST)) return false;
 
-  int index1 = utf8fs_charpos_to_bytepos(&hwnd->m_title,offset);
-  int index2 = utf8fs_charpos_to_bytepos(&hwnd->m_title,offset+n_chars);
-  if (index2>index1)
+  const int characters = WDL_utf8_get_charlen(hwnd->m_title.Get());
+  const WDL_INT64 start = (WDL_INT64)es->cursor_pos + offset;
+  const int from = (int)wdl_clamp(start, (WDL_INT64)0, (WDL_INT64)characters);
+  const int to = (int)wdl_clamp(start + n_chars, (WDL_INT64)0, (WDL_INT64)characters);
+  if (to > from)
   {
-    hwnd->m_title.DeleteSub(index1,index2-index1);
-    InvalidateRect(hwnd,NULL,FALSE);
+    const int first = utf8fs_charpos_to_bytepos(&hwnd->m_title, from);
+    const int last = utf8fs_charpos_to_bytepos(&hwnd->m_title, to);
+    hwnd->m_title.DeleteSub(first, last - first);
+    int *positions[] = { &es->cursor_pos, &es->sel1, &es->sel2 };
+    for (int i = 0; i < 3; ++i)
+      if (*positions[i] > from) *positions[i] -= wdl_min(*positions[i], to) - from;
+    es->cache_linelen_w = es->cache_linelen_strlen = es->cursor_state = 0;
+    hwnd->Retain();
+    es->autoScrollToOffset(hwnd, es->cursor_pos, type == 1 && (hwnd->m_style & ES_MULTILINE),
+        type == 1 && (hwnd->m_style & (ES_MULTILINE | ES_AUTOHSCROLL)) == ES_MULTILINE);
+    if (!hwnd->m_hashaddestroy) InvalidateRect(hwnd, NULL, FALSE);
+    if (!hwnd->m_hashaddestroy)
+      SendMessage(GetParent(hwnd), WM_COMMAND,
+          ((type == 2 ? CBN_EDITCHANGE : EN_CHANGE) << 16) | (hwnd->m_id & 0xffff), (LPARAM)hwnd);
+    hwnd->Release();
   }
-
   return true;
 }
 
 void swell_im_update_candidates_location()
 {
-  if (!swell_gtk_im_context_set_cursor_location || !swell_ime_context || !swell_ime_target) return;
-
+  if (!swell_gtk_im_context_set_cursor_location || !swell_ime_context) return;
   HWND hwnd = GetFocus();
-  if (hwnd != swell_ime_target) return;
-
+  if (!hwnd || hwnd != swell_ime_target || hwnd->m_hashaddestroy) return;
   HWND client_hwnd = hwnd;
   while (client_hwnd && !client_hwnd->m_oswindow) client_hwnd = client_hwnd->m_parent;
   if (!client_hwnd) return;
-
-  const int type = swell_im_hwnd_want(hwnd);
-  __SWELL_editControlState *es = NULL;
-  if (type == 2)
-    es = &((__SWELL_ComboBoxInternalState*)hwnd->m_private_data)->editstate;
-  else if (type == 1)
-    es = (__SWELL_editControlState*)hwnd->m_private_data;
-
-  RECT hwnd_r, client_r;
+  hwnd->Retain();
+  client_hwnd->Retain();
+  SWELL_OSWINDOW native = client_hwnd->m_oswindow;
+  RECT hwnd_r = {0,}, client_r = {0,};
   GetWindowRect(hwnd, &hwnd_r);
   GetWindowContentViewRect(client_hwnd, &client_r);
-
   int x = hwnd_r.left - client_r.left, y = hwnd_r.top - client_r.top;
-
-  int cursor_pos = es ? es->cursor_pos : 0;
-  if (es && es->sel1 == 0 && es->sel2>0) cursor_pos = 0;
-
-  HDC hdc = GetDC(hwnd);
+  HDC hdc = hwnd->m_hashaddestroy ? NULL : GetDC(hwnd);
   if (hdc)
   {
-    RECT tmp = { 0, };
-    const int line_h = DrawText(hdc, " ", 1, &tmp, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
-    if (es && cursor_pos > 0)
+    if (!hwnd->m_hashaddestroy)
     {
-      const bool multiline = type == 1 && (hwnd->m_style & ES_MULTILINE) != 0;
-      const int wwrap = (hwnd->m_style & ES_AUTOHSCROLL) ? 0 :
-                            hwnd->m_position.right - hwnd->m_position.left - g_swell_ctheme.scrollbar_width;
-      POINT pt = {0, 0};
-      int singleline_len = multiline ? -1 : hwnd->m_title.GetLength();
-
-      if (editGetCharPos(hdc, hwnd->m_title.Get(), singleline_len, cursor_pos, line_h, &pt, wwrap, es, hwnd))
+      const int type = swell_im_hwnd_want(hwnd);
+      __SWELL_editControlState *es = NULL;
+      if (type == 2 && hwnd->m_private_data)
+        es = &((__SWELL_ComboBoxInternalState*)hwnd->m_private_data)->editstate;
+      else if (type == 1)
+        es = (__SWELL_editControlState*)hwnd->m_private_data;
+      int cursor_pos = es ? es->cursor_pos : 0;
+      if (es && es->sel1 == 0 && es->sel2 > 0) cursor_pos = 0;
+      RECT tmp = {0,};
+      const int line_h = DrawText(hdc, " ", 1, &tmp, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
+      if (es && cursor_pos > 0)
       {
-        x += pt.x;
-        y += pt.y;
+        const bool multiline = type == 1 && (hwnd->m_style & ES_MULTILINE) != 0;
+        const int wwrap = (hwnd->m_style & ES_AUTOHSCROLL) ? 0 :
+          hwnd->m_position.right - hwnd->m_position.left - g_swell_ctheme.scrollbar_width;
+        POINT pt = {0, 0};
+        const int singleline_len = multiline ? -1 : hwnd->m_title.GetLength();
+        if (editGetCharPos(hdc, hwnd->m_title.Get(), singleline_len, cursor_pos, line_h, &pt, wwrap, es, hwnd))
+        {
+          x += pt.x;
+          y += pt.y;
+        }
       }
+      y += line_h;
     }
-    y += line_h;
     ReleaseDC(hwnd, hdc);
   }
-  GdkRectangle preedit_area = {x, y, 0, 0};
-  swell_gtk_im_context_set_cursor_location(swell_ime_context, &preedit_area);
+  if (!hwnd->m_hashaddestroy && !client_hwnd->m_hashaddestroy && hwnd == swell_ime_target &&
+      client_hwnd->m_oswindow == native && swell_oswindow_from_hwnd(hwnd) == native)
+  {
+    GdkRectangle preedit_area = {x, y, 0, 0};
+    swell_gtk_im_context_set_cursor_location(swell_ime_context, &preedit_area);
+  }
+  client_hwnd->Release();
+  hwnd->Release();
 }
 
 static bool swell_im_preedit_paint(__SWELL_editControlState *es, HWND hwnd, int &sel1, int &sel2, int &cursor_pos, WDL_FastString *title_out, const WDL_FastString *orig_title)
@@ -9068,7 +9166,6 @@ static bool swell_im_preedit_paint(__SWELL_editControlState *es, HWND hwnd, int 
 
   const char *preedit_text = (const char *)swell_ime_preedit_str;
   const int preedit_byte_len = preedit_text ? strlen(preedit_text) : 0;
-  const int preedit_len = preedit_text ? WDL_utf8_get_charlen(preedit_text) : 0;
   int scroll_pos = 0;
   const bool is_multiline = (hwnd->m_style & ES_MULTILINE) != 0;
   const bool is_word_wrap = (hwnd->m_style & (ES_MULTILINE | ES_AUTOHSCROLL)) == ES_MULTILINE;
@@ -9081,9 +9178,9 @@ static bool swell_im_preedit_paint(__SWELL_editControlState *es, HWND hwnd, int 
     if (preedit_text) title_out->Append(preedit_text);
     title_out->Append(orig_title->Get() + cursor_pos);
     sel1 = cursor_pos;
-    cursor_pos += preedit_byte_len;
-    sel2 = cursor_pos;
-    scroll_pos = es->cursor_pos + preedit_len;
+    sel2 = cursor_pos + preedit_byte_len;
+    cursor_pos += WDL_utf8_charpos_to_bytepos(preedit_text, swell_ime_preedit_cursor);
+    scroll_pos = es->cursor_pos + swell_ime_preedit_cursor;
   }
   else if (sel2 > sel1)
   {
@@ -9093,8 +9190,9 @@ static bool swell_im_preedit_paint(__SWELL_editControlState *es, HWND hwnd, int 
     else title_out->Set("");
     if (preedit_text) title_out->Append(preedit_text);
     title_out->Append(orig_title->Get() + sel2);
-    cursor_pos = sel2 = sel1 + preedit_byte_len;
-    scroll_pos = es->sel1 + preedit_len;
+    sel2 = sel1 + preedit_byte_len;
+    cursor_pos = sel1 + WDL_utf8_charpos_to_bytepos(preedit_text, swell_ime_preedit_cursor);
+    scroll_pos = es->sel1 + swell_ime_preedit_cursor;
   }
   else
     title_out->Set(orig_title->Get());

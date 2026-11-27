@@ -40,6 +40,7 @@ extern "C" {
 #ifdef SWELL_TARGET_GDK
 
 #include "swell-internal.h"
+#include <limits.h>
 #include "swell-dlggen.h"
 #include "../wdlcstring.h"
 #include "../wdlutf8.h"
@@ -177,6 +178,7 @@ struct clip_fmt {
 static WDL_TypedBuf<clip_fmt> s_clip_fmts; // mapping of UINT clipboard types, offset by 1 (s_clip_fmts.Get()[0] is CF_TEXT=1, etc)
 
 static HWND s_clip_hwnd;
+static GdkWindow *s_clipboard_window;
 
 // clipboard data added by SetClipboardData():
 static WDL_TypedBuf<GdkAtom> s_clipboard_setstate; // stored as separate lists so we can easily pass to properties
@@ -354,9 +356,17 @@ void swell_oswindow_focus(HWND hwnd)
         {
           GdkDisplay *display = gdk_window_get_display(hwnd->m_oswindow);
           Display *dpy = gdk_x11_display_get_xdisplay(display);
+#if SWELL_TARGET_GDK == 2
+          gdk_error_trap_push();
+#else
           gdk_x11_display_error_trap_push (display);
+#endif
           XSetInputFocus(dpy,GDK_WINDOW_XID(hwnd->m_oswindow),RevertToNone,CurrentTime);
+#if SWELL_TARGET_GDK == 2
+          gdk_error_trap_pop();
+#else
           gdk_x11_display_error_trap_pop_ignored (display);
+#endif
         }
       }
       update_menubar_activations();
@@ -376,7 +386,11 @@ void swell_recalcMinMaxInfo(HWND hwnd)
     mmi.ptMaxSize.x = mmi.ptMaxTrackSize.x = 16384;
     mmi.ptMinTrackSize.y = 20;
     mmi.ptMaxSize.y = mmi.ptMaxTrackSize.y = 16384;
+    hwnd->Retain();
     SendMessage(hwnd,WM_GETMINMAXINFO,0,(LPARAM)&mmi);
+    const bool destroyed = hwnd->m_hashaddestroy != 0;
+    hwnd->Release();
+    if (destroyed) return;
   }
   else
   {
@@ -481,6 +495,9 @@ void SWELL_initargs(int *argc, char ***argv)
 
     if (!SWELL_gdk_active)
       SWELL_gdk_active = gdk_init_check(argc,argv) ? 1 : -1;
+#if SWELL_TARGET_GDK == 3
+    if (SWELL_gdk_active > 0 && !GDK_IS_X11_DISPLAY(gdk_display_get_default())) SWELL_gdk_active = -1;
+#endif
     if (SWELL_gdk_active > 0)
     {
       char buf[1024];
@@ -521,78 +538,96 @@ static bool swell_initwindowsys()
 #ifdef SWELL_LICE_GDI
 class LICE_CairoBitmap : public LICE_IBitmap
 {
-  public:
-    LICE_CairoBitmap() 
+public:
+  LICE_CairoBitmap() : m_surf(NULL) { }
+  virtual ~LICE_CairoBitmap() { if (m_surf) cairo_surface_destroy(m_surf); }
+
+  // LICE_IBitmap interface
+  virtual LICE_pixel *getBits() { return m_surf ? (LICE_pixel *)cairo_image_surface_get_data(m_surf) : NULL; }
+  virtual int getWidth() { return m_surf ? cairo_image_surface_get_width(m_surf) : 0; }
+  virtual int getHeight() { return m_surf ? cairo_image_surface_get_height(m_surf) : 0; }
+  virtual int getRowSpan() { return m_surf ? cairo_image_surface_get_stride(m_surf) / 4 : 0; }
+  virtual bool resize(int w, int h)
+  {
+    if (w <= 0 || h <= 0) w = h = 0;
+    if (w == getWidth() && h == getHeight()) return false;
+    const int stride = cairo_format_stride_for_width(CAIRO_FORMAT_RGB24, w);
+    const WDL_INT64 size = (WDL_INT64)stride * h + LICE_MEMBITMAP_ALIGNAMT;
+    if (stride < 0 || size > INT_MAX) return false;
+    void *data = malloc((size_t)size);
+    if (!data) return false;
+    unsigned char *bits = (unsigned char *)(((UINT_PTR)data + LICE_MEMBITMAP_ALIGNAMT) & ~(UINT_PTR)LICE_MEMBITMAP_ALIGNAMT);
+    cairo_surface_t *surface = cairo_image_surface_create_for_data(bits, CAIRO_FORMAT_RGB24, w, h, stride);
+    static cairo_user_data_key_t key;
+    if (cairo_surface_status(surface) != CAIRO_STATUS_SUCCESS ||
+        cairo_surface_set_user_data(surface, &key, data, free) != CAIRO_STATUS_SUCCESS)
     {
-      m_fb = NULL; 
-      m_allocsize = m_width = m_height = m_span = 0;
-      m_surf = NULL;
+      cairo_surface_destroy(surface);
+      free(data);
+      return false;
     }
-    virtual ~LICE_CairoBitmap() 
-    { 
-      if (m_surf) cairo_surface_destroy(m_surf);
-      free(m_fb);
-    }
-
-    // LICE_IBitmap interface
-    virtual LICE_pixel *getBits() 
-    { 
-      const UINT_PTR extra=LICE_MEMBITMAP_ALIGNAMT;
-      return (LICE_pixel *) (((UINT_PTR)m_fb + extra)&~extra);
-    }
-
-    virtual int getWidth() { return m_width; }
-    virtual int getHeight() { return m_height; }
-    virtual int getRowSpan() { return m_span; }
-    virtual bool resize(int w, int h)
-    {
-      if (w<0) w=0; 
-      if (h<0) h=0;
-      if (w == m_width && h == m_height) return false;
-
-      if (m_surf) cairo_surface_destroy(m_surf);
-      m_surf = NULL;
-
-      m_span = w ? cairo_format_stride_for_width(CAIRO_FORMAT_RGB24,w)/4 : 0;
-      const int sz = h * m_span * 4 + LICE_MEMBITMAP_ALIGNAMT;
-      if (!m_fb || m_allocsize < sz || sz < m_allocsize/4)
-      {
-        const int newalloc = m_allocsize<sz ? (sz*3)/2 : sz;
-        void *p = realloc(m_fb,newalloc);
-        if (!p) return false;
-
-        m_fb = (LICE_pixel *)p;
-        m_allocsize = newalloc;
-      }
-
-      m_width=w && h ? w :0;
-      m_height=w && h ? h : 0;
-      return true;
-    }
-    virtual INT_PTR Extended(int id, void* data) 
-    { 
-      if (id == 0xca140) 
-      {
-        if (data) 
-        {
-          // in case we want to release surface
-          return 0;
-        }
-
-        if (!m_surf) 
-          m_surf = cairo_image_surface_create_for_data((guchar*)getBits(), CAIRO_FORMAT_RGB24, 
-                                                       getWidth(),getHeight(), getRowSpan()*4);
-        return (INT_PTR)m_surf;
-      }
-      return 0; 
-    }
-
+    if (m_surf) cairo_surface_destroy(m_surf);
+    m_surf = surface;
+    return true;
+  }
+  virtual INT_PTR Extended(int id, void *data)
+  {
+    return id == 0xca140 && !data ? (INT_PTR)m_surf : 0;
+  }
 private:
-  LICE_pixel *m_fb;
-  int m_width, m_height, m_span;
-  int m_allocsize;
   cairo_surface_t *m_surf;
 };
+
+class LICE_CairoBitmapView : public LICE_WrapperBitmap
+{
+public:
+  LICE_CairoBitmapView(LICE_IBitmap &bitmap)
+    : LICE_WrapperBitmap(bitmap.getWidth() > 0 && bitmap.getHeight() > 0 ? bitmap.getBits() : NULL,
+        bitmap.getWidth(), bitmap.getHeight(), bitmap.getRowSpan(), bitmap.isFlipped()),
+      m_surface((cairo_surface_t *)bitmap.Extended(0xca140, NULL))
+  {
+    if (m_surface)
+    {
+      cairo_surface_reference(m_surface);
+      cairo_surface_flush(m_surface);
+    }
+  }
+  virtual ~LICE_CairoBitmapView() { if (m_surface) cairo_surface_destroy(m_surface); }
+  virtual INT_PTR Extended(int id, void *data)
+  {
+    return id == 0xca140 && !data ? (INT_PTR)m_surface : 0;
+  }
+private:
+  cairo_surface_t *m_surface;
+};
+
+LICE_IBitmap *swell_oswindow_acquire_bitmap(LICE_IBitmap *bitmap, int x, int y, int w, int h)
+{
+  LICE_SubBitmap clipped(bitmap, x, y, w, h);
+  return new LICE_CairoBitmapView(clipped);
+}
+
+void swell_oswindow_release_bitmap(HWND hwnd, LICE_IBitmap *bitmap, const RECT *dirty)
+{
+  cairo_surface_t *surface = bitmap ? (cairo_surface_t *)bitmap->Extended(0xca140, NULL) : NULL;
+  if (surface && dirty)
+  {
+    cairo_surface_mark_dirty(surface);
+    if (hwnd && hwnd->m_oswindow && hwnd->m_backingstore &&
+        hwnd->m_backingstore->Extended(0xca140, NULL) == (INT_PTR)surface &&
+        dirty->left < dirty->right && dirty->top < dirty->bottom)
+    {
+      GdkRectangle area = { dirty->left, dirty->top, dirty->right-dirty->left, dirty->bottom-dirty->top };
+      gdk_window_begin_paint_rect(hwnd->m_oswindow, &area);
+      cairo_t *cr = gdk_cairo_create(hwnd->m_oswindow);
+      cairo_set_source_surface(cr, surface, 0, 0);
+      cairo_paint(cr);
+      cairo_destroy(cr);
+      gdk_window_end_paint(hwnd->m_oswindow);
+    }
+  }
+  delete bitmap;
+}
 #endif
 
 static int swell_gdk_option(const char *name, const char *defstr, int defv)
@@ -609,7 +644,8 @@ static void init_options()
   if (!gdk_options)
   {
     gdk_options = OPTIONS_READ;
-    if (getenv("WAYLAND_DISPLAY")) gdk_options |= OPTION_IS_WAYLAND;
+    const char *wayland_display = getenv("WAYLAND_DISPLAY");
+    if (wayland_display && *wayland_display) gdk_options |= OPTION_IS_WAYLAND;
 
     if (swell_gdk_option("gdk_owned_windows_keep_above", "auto (default is 1)",1))
       gdk_options|=OPTION_KEEP_OWNED_ABOVE;
@@ -746,7 +782,10 @@ void swell_oswindow_manage(HWND hwnd, bool wantfocus)
         RECT r = hwnd->m_position;
         GdkWindowAttr attr={0,};
         attr.title = (char *)hwnd->m_title.Get();
-        attr.event_mask = GDK_ALL_EVENTS_MASK|GDK_EXPOSURE_MASK;
+        attr.event_mask = GDK_ALL_EVENTS_MASK;
+#if SWELL_TARGET_GDK == 3
+        attr.event_mask &= ~GDK_POINTER_MOTION_HINT_MASK;
+#endif
         attr.x = r.left;
         attr.y = r.top;
         attr.width = r.right-r.left;
@@ -870,31 +909,6 @@ void swell_oswindow_maximize(HWND hwnd, bool wantmax) // false=restore
   }
 }
 
-void swell_oswindow_updatetoscreen(HWND hwnd, RECT *rect)
-{
-#ifdef SWELL_LICE_GDI
-  if (hwnd && hwnd->m_backingstore && hwnd->m_oswindow)
-  {
-    LICE_IBitmap *bm = hwnd->m_backingstore;
-    LICE_SubBitmap tmpbm(bm,rect->left,rect->top,rect->right-rect->left,rect->bottom-rect->top);
-
-    GdkRectangle rrr={rect->left,rect->top,rect->right-rect->left,rect->bottom-rect->top};
-    gdk_window_begin_paint_rect(hwnd->m_oswindow, &rrr);
-
-    cairo_t * crc = gdk_cairo_create (hwnd->m_oswindow);
-    cairo_surface_t *temp_surface = (cairo_surface_t*)bm->Extended(0xca140,NULL);
-    if (temp_surface) cairo_set_source_surface(crc, temp_surface, 0,0);
-    cairo_paint(crc);
-    cairo_destroy(crc);
-
-    gdk_window_end_paint(hwnd->m_oswindow);
-
-    if (temp_surface) bm->Extended(0xca140,temp_surface); // release
-
-  }
-#endif
-}
-
 #if SWELL_TARGET_GDK == 2
   #define DEF_GKY(x) GDK_##x
 #else
@@ -964,13 +978,6 @@ static guint swell_gdkConvertKey(guint key, bool *extended)
 
 LRESULT SWELL_SendMouseMessage(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam, int x_root, int y_root);
 
-static int hex_parse(char c)
-{
-  if (c >= '0' && c <= '9') return c-'0';
-  if (c >= 'A' && c <= 'F') return 10+c-'A';
-  if (c >= 'a' && c <= 'f') return 10+c-'a';
-  return -1;
-}
 
 static GdkAtom utf8atom() 
 {
@@ -1023,6 +1030,7 @@ static HANDLE *find_clipboard_setstate(GdkAtom a)
 
 static void OnSelectionRequestEvent(GdkEventSelection *b)
 {
+  if (b->window != swell_dragsrc_osw && b->window != s_clipboard_window) return;
   //printf("got sel req %s\n",gdk_atom_name(b->target));
   GdkAtom prop=GDK_NONE;
 
@@ -1159,26 +1167,36 @@ static void OnExposeEvent(GdkEventExpose *exp)
   bool forceref = hwnd->m_backingstore->resize(cr.right-cr.left,cr.bottom-cr.top);
   if (forceref) r = cr;
 
-  LICE_SubBitmap tmpbm(hwnd->m_backingstore,r.left,r.top,r.right-r.left,r.bottom-r.top);
-
-  if (tmpbm.getWidth()>0 && tmpbm.getHeight()>0) 
+  cairo_surface_t *surface = (cairo_surface_t *)hwnd->m_backingstore->Extended(0xca140, NULL);
+  if (!surface) return;
+  cairo_surface_reference(surface);
+  cairo_surface_flush(surface);
+  LICE_WrapperBitmap bitmap((LICE_pixel *)cairo_image_surface_get_data(surface),
+      cairo_image_surface_get_width(surface), cairo_image_surface_get_height(surface),
+      cairo_image_surface_get_stride(surface) / 4, false);
+  LICE_SubBitmap tmpbm(&bitmap,r.left,r.top,r.right-r.left,r.bottom-r.top);
+  if (tmpbm.getWidth() > 0 && tmpbm.getHeight() > 0)
   {
-    void SWELL_internalLICEpaint(HWND hwnd, LICE_IBitmap *bmout, int bmout_xpos, int bmout_ypos, bool forceref);
+    void SWELL_internalLICEpaint(HWND, LICE_IBitmap *, int, int, bool);
+    const GdkWindow *window = hwnd->m_oswindow;
+    hwnd->Retain();
     SWELL_internalLICEpaint(hwnd, &tmpbm, r.left, r.top, forceref);
-
-    GdkRectangle rrr={r.left,r.top,r.right-r.left,r.bottom-r.top};
-    gdk_window_begin_paint_rect(exp->window, &rrr);
-
-    cairo_t *crc = gdk_cairo_create (exp->window);
-    LICE_IBitmap *bm = hwnd->m_backingstore;
-    cairo_surface_t *temp_surface = (cairo_surface_t*)bm->Extended(0xca140,NULL);
-    if (temp_surface) cairo_set_source_surface(crc, temp_surface, 0,0);
-    cairo_paint(crc);
-    cairo_destroy(crc);
-    if (temp_surface) bm->Extended(0xca140,temp_surface); // release
-
-    gdk_window_end_paint(exp->window);
+    cairo_surface_mark_dirty(surface);
+    const bool valid = !hwnd->m_hashaddestroy && hwnd->m_oswindow == window &&
+      hwnd->m_backingstore && hwnd->m_backingstore->Extended(0xca140, NULL) == (INT_PTR)surface;
+    hwnd->Release();
+    if (valid)
+    {
+      GdkRectangle rrr={r.left,r.top,r.right-r.left,r.bottom-r.top};
+      gdk_window_begin_paint_rect(exp->window, &rrr);
+      cairo_t *crc = gdk_cairo_create(exp->window);
+      cairo_set_source_surface(crc, surface, 0, 0);
+      cairo_paint(crc);
+      cairo_destroy(crc);
+      gdk_window_end_paint(exp->window);
+    }
   }
+  cairo_surface_destroy(surface);
 #endif
 }
 
@@ -1200,10 +1218,12 @@ static void OnConfigureEvent(GdkEventConfigure *cfg)
   hwnd->m_position.top = cfg->y;
   hwnd->m_position.right = cfg->x + cfg->width;
   hwnd->m_position.bottom = cfg->y + cfg->height;
+  hwnd->Retain();
   if (flag&1) SendMessage(hwnd,WM_MOVE,0,0);
   if (flag&2) SendMessage(hwnd,WM_SIZE,hwnd->m_is_maximized ? SIZE_MAXIMIZED : SIZE_RESTORED,0);
   if (!hwnd->m_hashaddestroy && hwnd->m_oswindow && (hwnd->m_style & WS_THICKFRAME))
     swell_recalcMinMaxInfo(hwnd);
+  hwnd->Release();
 }
 
 static void OnWindowStateEvent(GdkEventWindowState *evt)
@@ -1219,7 +1239,10 @@ static void OnWindowStateEvent(GdkEventWindowState *evt)
   }
 }
 
-#define IS_DEAD_KEY(x) ((x) >= DEF_GKY(dead_grave) && (x) <= DEF_GKY(dead_greek))
+#ifndef GDK_KEY_dead_greek
+#define GDK_KEY_dead_greek 0xfe8c
+#endif
+#define IS_DEAD_KEY(x) ((x) >= DEF_GKY(dead_grave) && (x) <= GDK_KEY_dead_greek)
 
 #include "gtkimcontextsimpleseqs.h"
 
@@ -1361,7 +1384,7 @@ static guint swell_gdkComposeKeys(GdkEventKey *k) // return 0 if not in composit
     lw = k->window;
   }
 
-  if (!IS_DEAD_KEY(k->keyval) && !state_pos) return 0;
+  if (!IS_DEAD_KEY(k->keyval) && k->keyval != DEF_GKY(Multi_key) && !state_pos) return 0;
 
   static const guint16 mods[] = {
     DEF_GKY(Overlay1_Enable),
@@ -1419,6 +1442,17 @@ static void OnKeyEvent(GdkEventKey *k)
 {
   HWND hwnd = swell_oswindow_to_hwnd(k->window);
   if (!hwnd) return;
+  HWND foc = GetFocusIncludeMenus();
+  if (foc && IsChild(hwnd,foc)) hwnd=foc;
+  else if (foc && foc->m_oswindow && !(foc->m_style&WS_CAPTION)) hwnd=foc; // for menus, event sent to other window due to gdk_window_set_override_redirect()
+
+#ifdef SWELL_SUPPORT_GTK
+  if (hwnd == swell_ime_target &&
+      swell_ime_context &&
+      swell_gtk_im_context_filter_keypress &&
+      swell_gtk_im_context_filter_keypress(swell_ime_context, k))
+        return;
+#endif
 
   int modifiers = 0;
   if (k->state&GDK_CONTROL_MASK) modifiers|=FCONTROL;
@@ -1508,23 +1542,12 @@ static void OnKeyEvent(GdkEventKey *k)
     }
   }
 
-  HWND foc = GetFocusIncludeMenus();
-  if (foc && IsChild(hwnd,foc)) hwnd=foc;
-  else if (foc && foc->m_oswindow && !(foc->m_style&WS_CAPTION)) hwnd=foc; // for menus, event sent to other window due to gdk_window_set_override_redirect()
-
   if (is_extended) modifiers |= 1<<24;
 
   MSG msg = { hwnd, msgtype, kv, modifiers, };
   INT_PTR extra_flags = 0;
   if (DialogBoxIsActive()) extra_flags |= 1;
 
-#ifdef SWELL_SUPPORT_GTK
-  if (hwnd == swell_ime_target &&
-      swell_ime_context &&
-      swell_gtk_im_context_filter_keypress &&
-      swell_gtk_im_context_filter_keypress(swell_ime_context, k))
-        return;
-#endif
   if (SWELLAppMain(SWELLAPP_PROCESSMESSAGE,(INT_PTR)&msg,extra_flags)<=0)
     SendMessage(hwnd, msg.message, kv, modifiers);
 }
@@ -1547,8 +1570,8 @@ static void OnMotionEvent(GdkEventMotion *m)
   if (hwnd)
   {
     POINT p2={(int)m->x_root, (int)m->y_root};
+    hwnd->Retain();
     ScreenToClient(hwnd, &p2);
-    if (hwnd) hwnd->Retain();
     SWELL_SendMouseMessage(hwnd, WM_MOUSEMOVE, 0, MAKELPARAM(p2.x, p2.y), (int)m->x_root, (int)m->y_root);
     if (hwnd) hwnd->Release();
   }
@@ -1565,16 +1588,31 @@ static void OnScrollEvent(GdkEventScroll *b)
     POINT p2={(int)b->x_root, (int)b->y_root};
     // p2 is screen coordinates for WM_MOUSEWHEEL
 
-    int msg=(b->direction == GDK_SCROLL_UP || b->direction == GDK_SCROLL_DOWN) ? WM_MOUSEWHEEL :
-            (b->direction == GDK_SCROLL_LEFT || b->direction == GDK_SCROLL_RIGHT) ? WM_MOUSEHWHEEL : 0;
-  
-    if (msg) 
+#if SWELL_TARGET_GDK >= 3
+    if (b->direction == GDK_SCROLL_SMOOTH)
     {
-      int v = (b->direction == GDK_SCROLL_UP || b->direction == GDK_SCROLL_LEFT) ? 120 : -120;
-
+      const double dy = b->delta_y * 120.0, dx = b->delta_x * 120.0;
+      const int vy = -(int)(dy >= 0 ? dy + 0.5 : dy - 0.5);
+      const int vx = -(int)(dx >= 0 ? dx + 0.5 : dx - 0.5);
       if (hwnd) hwnd->Retain();
-      SWELL_SendMouseMessage(hwnd, msg, (v<<16), MAKELPARAM(p2.x, p2.y), (int)b->x_root, (int)b->y_root);
+      if (vy) SWELL_SendMouseMessage(hwnd, WM_MOUSEWHEEL, (vy<<16), MAKELPARAM(p2.x, p2.y), (int)b->x_root, (int)b->y_root);
+      if (vx) SWELL_SendMouseMessage(hwnd, WM_MOUSEHWHEEL, (vx<<16), MAKELPARAM(p2.x, p2.y), (int)b->x_root, (int)b->y_root);
       if (hwnd) hwnd->Release();
+    }
+    else
+#endif
+    {
+      int msg=(b->direction == GDK_SCROLL_UP || b->direction == GDK_SCROLL_DOWN) ? WM_MOUSEWHEEL :
+              (b->direction == GDK_SCROLL_LEFT || b->direction == GDK_SCROLL_RIGHT) ? WM_MOUSEHWHEEL : 0;
+
+      if (msg)
+      {
+        int v = (b->direction == GDK_SCROLL_UP || b->direction == GDK_SCROLL_LEFT) ? 120 : -120;
+
+        if (hwnd) hwnd->Retain();
+        SWELL_SendMouseMessage(hwnd, msg, (v<<16), MAKELPARAM(p2.x, p2.y), (int)b->x_root, (int)b->y_root);
+        if (hwnd) hwnd->Release();
+      }
     }
   }
 }
@@ -1585,9 +1623,12 @@ static void OnButtonEvent(GdkEventButton *b)
 {
   HWND hwnd = swell_oswindow_to_hwnd(b->window);
   if (!hwnd) return;
+  hwnd->Retain();
+
   swell_lastMessagePos = MAKELONG(((int)b->x_root&0xffff),((int)b->y_root&0xffff));
   POINT p={(int)b->x, (int)b->y};
   HWND hwnd2 = getMouseTarget(b->window,p,&hwnd);
+  if (hwnd2) hwnd2->Retain();
 
   POINT p2={(int)b->x_root, (int)b->y_root};
   ScreenToClient(hwnd2, &p2);
@@ -1595,8 +1636,6 @@ static void OnButtonEvent(GdkEventButton *b)
   int msg=WM_LBUTTONDOWN;
   if (b->button==2) msg=WM_MBUTTONDOWN;
   else if (b->button==3) msg=WM_RBUTTONDOWN;
-
-  if (hwnd2) hwnd2->Retain();
 
   if (b->type == GDK_BUTTON_PRESS)
   {
@@ -1642,7 +1681,8 @@ static void OnButtonEvent(GdkEventButton *b)
     SWELL_SendMouseMessage(hwnd2, msg, 0, MAKELPARAM(p2.x, p2.y), (int)b->x_root, (int)b->y_root);
 
     // if capture was released by WM_LBUTTONUP, allow the DBLCLICK to go to the correct window
-    HWND hwnd3 = getMouseTarget(b->window,p,&hwnd);
+    HWND hwnd3 = !hwnd->m_hashaddestroy && hwnd->m_oswindow == b->window ?
+        getMouseTarget(b->window,p,&hwnd) : NULL;
     if (hwnd3 != hwnd2)
     {
       if (hwnd2) hwnd2->Release();
@@ -1658,57 +1698,41 @@ static void OnButtonEvent(GdkEventButton *b)
 
   SWELL_SendMouseMessage(hwnd2, msg, 0, MAKELPARAM(p2.x, p2.y), (int)b->x_root, (int)b->y_root);
   if (hwnd2) hwnd2->Release();
+  hwnd->Release();
 }
 
 
 static HANDLE urilistToDropFiles(const POINT *pt, const guchar *gptr, gint sz)
 {
-  HANDLE gobj=GlobalAlloc(0,sz+sizeof(DROPFILES));
-  if (!gobj) return NULL;
-
-  DROPFILES *df=(DROPFILES*)gobj;
-  df->pFiles = sizeof(DROPFILES);
-  if (pt) df->pt = *pt;
-  else df->pt.x = df->pt.y = 0;
-
-  df->fNC=FALSE;
-  df->fWide=FALSE;
-  guchar *pout = (guchar *)(df+1);
-  const guchar *rd = gptr;
-  const guchar *rd_end = rd + sz;
-  for (;;)
+  if (!gptr || sz <= 0) return NULL;
+  gchar *text = g_strndup((const gchar*)gptr, sz);
+  gchar **uris = g_uri_list_extract_uris(text);
+  g_free(text);
+  GString *files = g_string_new(NULL);
+  for (gchar **uri = uris; *uri; ++uri)
   {
-    while (rd < rd_end && *rd && isspace_safe(*rd)) rd++;
-    if (rd >= rd_end) break;
-
-    if (rd+7 < rd_end && !strnicmp((const char *)rd,"file://",7))
-    {
-      rd += 7;
-      int c=0;
-      while (rd < rd_end && *rd && !isspace_safe(*rd))
-      {
-        int v1,v2;
-        if (*rd == '%' && rd+2 < rd_end && (v1=hex_parse(rd[1]))>=0 && (v2=hex_parse(rd[2]))>=0)
-        {
-          *pout++ = (v1<<4) | v2;
-          rd+=3;
-        }
-        else
-        {
-          *pout++ = *rd++;
-        }
-        c++;
-      }
-      if (c) *pout++=0;
-    }
-    else
-    {
-      while (rd < rd_end && *rd && !isspace_safe(*rd)) rd++;
-    }
+    gchar *hostname = NULL;
+    gchar *path = g_filename_from_uri(*uri, &hostname, NULL);
+    if (path && (!hostname || !g_ascii_strcasecmp(hostname, "localhost") ||
+                 !g_ascii_strcasecmp(hostname, g_get_host_name())))
+      g_string_append_len(files, path, strlen(path) + 1);
+    g_free(path);
+    g_free(hostname);
   }
-  *pout++=0;
-  *pout++=0;
+  g_strfreev(uris);
 
+  HANDLE gobj = NULL;
+  if (files->len && files->len <= INT_MAX - sizeof(DROPFILES) - 1)
+    gobj = GlobalAlloc(0, sizeof(DROPFILES) + files->len + 1);
+  if (gobj)
+  {
+    DROPFILES *df = (DROPFILES*)gobj;
+    memset(df, 0, sizeof(*df));
+    df->pFiles = sizeof(DROPFILES);
+    if (pt) df->pt = *pt;
+    memcpy(df + 1, files->str, files->len + 1);
+  }
+  g_string_free(files, TRUE);
   return gobj;
 }
 
@@ -1837,6 +1861,7 @@ static void deactivateTimer(HWND hwnd, UINT uMsg, UINT_PTR tm, DWORD dwt)
   GdkWindow *window = gdk_screen_get_active_window(gdk_screen_get_default());
   if (!is_our_oswindow(window))
     on_deactivate();
+  if (window) g_object_unref(window);
 
   update_menubar_activations();
 }
@@ -1896,10 +1921,15 @@ static void swell_gdkEventHandler(GdkEvent *evt, gpointer data)
     case GDK_DELETE:
      {
        HWND hwnd = swell_oswindow_to_hwnd(((GdkEventAny*)evt)->window);
-       if (hwnd && IsWindowEnabled(hwnd) &&
-           !DestroyPopupMenus() && // ignore if a menu is open, instead just close the menu
-           !SendMessage(hwnd,WM_CLOSE,0,0))
-        SendMessage(hwnd,WM_COMMAND,IDCANCEL,0);
+       if (hwnd)
+       {
+         hwnd->Retain();
+         if (IsWindowEnabled(hwnd) &&
+             !DestroyPopupMenus() && // ignore if a menu is open, instead just close the menu
+             !SendMessage(hwnd,WM_CLOSE,0,0))
+           SendMessage(hwnd,WM_COMMAND,IDCANCEL,0);
+         hwnd->Release();
+       }
      }
     break;
     case GDK_EXPOSE: // paint! GdkEventExpose...
@@ -2050,15 +2080,7 @@ void SWELL_RunEvents()
 #endif
 
     GMainContext *ctx=g_main_context_default();
-    while (g_main_context_iteration(ctx,FALSE))
-    {
-      GdkEvent *evt;
-      while (gdk_events_pending() && (evt = gdk_event_get()))
-      {
-        swell_gdkEventHandler(evt,(gpointer)1);
-        gdk_event_free(evt);
-      }
-    }
+    while (g_main_context_iteration(ctx,FALSE)) {}
 
     DWORD dt;
     if (s_ddrop_forward_last_has_dropped &&
@@ -2240,10 +2262,13 @@ bool GetWindowRect(HWND hwnd, RECT *r)
   }
 
   r->left=r->top=0; 
+  hwnd->Retain();
   ClientToScreen(hwnd,(LPPOINT)r);
   r->right = r->left + hwnd->m_position.right - hwnd->m_position.left;
   r->bottom = r->top + hwnd->m_position.bottom - hwnd->m_position.top;
-  return true;
+  const bool destroyed = hwnd->m_hashaddestroy != 0;
+  hwnd->Release();
+  return !destroyed;
 }
 
 void swell_oswindow_begin_resize(SWELL_OSWINDOW wnd)
@@ -2364,28 +2389,7 @@ static HANDLE req_clipboard(GdkAtom type)
     DWORD startt = GetTickCount();
     for (;;)
     {
-      while (!s_clipboard_getstate && g_main_context_iteration(ctx,FALSE))
-      {
-        GdkEvent *evt;
-        while (!s_clipboard_getstate && gdk_events_pending() && (evt = gdk_event_get()))
-        {
-          switch (evt->type)
-          {
-            case GDK_SELECTION_NOTIFY:
-            case GDK_SELECTION_REQUEST:
-            case GDK_EXPOSE:
-            case GDK_CONFIGURE:
-            case GDK_WINDOW_STATE:
-            case GDK_GRAB_BROKEN:
-              swell_gdkEventHandler(evt,(gpointer)1);
-            break;
-            default:
-              // not ideal to drop events, but hm
-            break;
-          }
-          gdk_event_free(evt);
-        }
-      }
+      while (!s_clipboard_getstate && GetTickCount()-startt < 500 && g_main_context_iteration(ctx,FALSE)) {}
 
       if (s_clipboard_getstate) 
       {
@@ -2472,21 +2476,20 @@ void SetClipboardData(UINT type, HANDLE h)
       *state = h;
     }
 
-    static GdkWindow *w;
-    if (!w)
+    if (!s_clipboard_window)
     {
       GdkWindowAttr attr={0,};
       attr.title = (char *)"swell clipboard";
       attr.event_mask = GDK_ALL_EVENTS_MASK;
       attr.wclass = GDK_INPUT_ONLY;
       attr.window_type = GDK_WINDOW_TOPLEVEL;
-      w = gdk_window_new(NULL,&attr,0);
+      s_clipboard_window = gdk_window_new(NULL,&attr,0);
     }
-    if (w && !s_clipboard_written)
+    if (s_clipboard_window && !s_clipboard_written)
     {
       s_clipboard_written = true;
       s_clipboard_enumstate.DeleteAll();
-      gdk_selection_owner_set(w,GDK_SELECTION_CLIPBOARD,GDK_CURRENT_TIME,TRUE);
+      gdk_selection_owner_set(s_clipboard_window,GDK_SELECTION_CLIPBOARD,GDK_CURRENT_TIME,TRUE);
     }
     if (WDL_NORMALLY(type != 0))
       s_clipboard_enumstate.Insert(type);
@@ -2871,40 +2874,22 @@ static void forward_x11_drag_message(int gdkmsg, GdkEventDND *gdkevent, Window n
       xev.message_type = XInternAtom(dpy, "XdndEnter", False);
       xev.data.l[1] = (3 << 24); // protocol version 3
       {
-        // mime types in 2/3/4, prioritizing any uri-list
-        GList * const lb = gdk_drag_context_list_targets(gdkevent->context);
-        int cnt = 0;
-        for (int pass = 0; cnt <= 3 && pass < 2; pass ++)
-        {
-          GList *l = lb;
-          while (cnt <= 3 && l)
+        GList *targets = gdk_drag_context_list_targets(gdkevent->context);
+        WDL_TypedBuf<Atom> types;
+        for (int pass = 0; pass < 2; ++pass)
+          for (GList *l = targets; l; l = l->next)
           {
-            const char *n = gdk_atom_name((GdkAtom)l->data);
-            if (n && (!strstr(n,"uri-list")) == pass)
-            {
-              if (cnt<3)
-                xev.data.l[2+cnt] = gdk_x11_atom_to_xatom_for_display(display, (GdkAtom) l->data);
-              cnt++;
-            }
-            l = l->next;
+            gchar *name = gdk_atom_name((GdkAtom)l->data);
+            if (name && (!strstr(name, "uri-list")) == pass)
+              types.Add(gdk_x11_atom_to_xatom_for_display(display, (GdkAtom)l->data));
+            g_free(name);
           }
-        }
-        if (cnt > 3)
+        for (int i = 0; i < types.GetSize() && i < 3; ++i) xev.data.l[2+i] = types.Get()[i];
+        if (types.GetSize() > 3)
         {
-          Atom *p = (Atom *)malloc(cnt * sizeof(Atom));
-          if (WDL_NORMALLY(p))
-          {
-            xev.data.l[1] |= 1;
-            GList *l = lb;
-            int i = 0;
-            while (i < cnt && l)
-            {
-              p[i++] = gdk_x11_atom_to_xatom_for_display(display,(GdkAtom)l->data);
-              l = l->next;
-            }
-            XChangeProperty(dpy, container, XInternAtom(dpy,"XdndTypeList",False), XA_ATOM, 32, PropModeReplace, (unsigned char*)p, i);
-            free(p);
-          }
+          xev.data.l[1] |= 1;
+          XChangeProperty(dpy, container, XInternAtom(dpy,"XdndTypeList",False), XA_ATOM,
+              32, PropModeReplace, (const unsigned char*)types.Get(), types.GetSize());
         }
       }
     break;
@@ -3028,7 +3013,7 @@ static Window hit_test_bridged_xw(HWND hwnd, int xpos, int ypos, Window *contain
 
         XWindowAttributes xwa;
         memset(&xwa,0,sizeof(xwa));
-        if (XGetWindowAttributes(dpy, list[i], &xwa) && lx >= xwa.x && ly >= xwa.y && lx < xwa.x+xwa.width && ly < xwa.y+xwa.height)
+        if (XGetWindowAttributes(dpy, list[i], &xwa) && lx >= 0 && ly >= 0 && lx < xwa.width && ly < xwa.height)
         {
           // make sure this window can do XdndAware
           Atom type;
@@ -3086,6 +3071,7 @@ static bool OnDragEventDelegate(GdkEvent *evt)
   // GDK_DROP_START
 
   HWND hwnd = swell_oswindow_to_hwnd(((GdkEventAny*)evt)->window);
+  if (!hwnd) return false;
   GdkEventDND *e = (GdkEventDND *)evt;
 
   switch (evt->type)
@@ -3256,8 +3242,14 @@ static bool want_key_embed_redirect(Display *disp, Window scan_id, Window *new_d
           )
       {
         void *p = GetProp(foc,"SWELL_XBRIDGE_KBHOOK_CHECK");
-        if (p && SendMessage(GetParent(foc),(int)(INT_PTR)p,keycode,modstate))
-          return false;
+        if (p)
+        {
+          foc->Retain();
+          const bool handled = SendMessage(GetParent(foc),(int)(INT_PTR)p,keycode,modstate);
+          const bool valid = !foc->m_hashaddestroy && foc->m_private_data == (INT_PTR)bs && GetFocus() == foc;
+          foc->Release();
+          if (handled || !valid) return false;
+        }
 
         Window root, par, *list=NULL;
         unsigned int nlist=0;
@@ -3340,6 +3332,9 @@ static GdkFilterReturn filterCreateShowProc(GdkXEvent *xev, GdkEvent *event, gpo
     case GenericEvent:
       // XInput2
       {
+        int opcode, event_base, error_base;
+        if (!XQueryExtension(xevent->xany.display, "XInputExtension", &opcode, &event_base, &error_base) ||
+            xevent->xcookie.extension != opcode) break;
         XIDeviceEvent *xievent = (XIDeviceEvent*)xevent->xcookie.data;
         if (!xevent->xany.send_event &&
             xievent &&
@@ -3454,6 +3449,7 @@ HWND SWELL_CreateXBridgeWindow(HWND viewpar, void **wref, const RECT *r)
 {
   HWND hwnd = NULL;
   *wref = NULL;
+  if (!swell_initwindowsys()) return NULL;
 
   GdkWindow *ospar = NULL;
   HWND hpar = viewpar;
@@ -3564,7 +3560,9 @@ static LRESULT WINAPI dropSourceWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPAR
       }
       if (swell_dragsrc_osw)
       {
-        inf->dragctx = gdk_drag_begin(swell_dragsrc_osw, g_list_append(NULL,urilistatom()));
+        GList *targets = g_list_append(NULL, urilistatom());
+        inf->dragctx = gdk_drag_begin(swell_dragsrc_osw, targets);
+        g_list_free(targets);
       }
       SetCapture(hwnd);
     break;
@@ -3651,6 +3649,7 @@ static LRESULT WINAPI dropSourceWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPAR
 
 void SWELL_InitiateDragDrop(HWND hwnd, RECT* srcrect, const char* srcfn, void (*callback)(const char* dropfn))
 {
+  if (hwnd) hwnd->Retain();
   const bool is_osw_cursor = s_last_setcursor_oswnd && swell_oswindow_from_hwnd(hwnd) == s_last_setcursor_oswnd;
   swell_dragsrc_fn = srcfn;
   dropSourceInfo info;
@@ -3662,7 +3661,7 @@ void SWELL_InitiateDragDrop(HWND hwnd, RECT* srcrect, const char* srcfn, void (*
   swell_dragsrc_hwnd=h;
   h->m_private_data = (INT_PTR) &info;
   dropSourceWndProc(h,WM_CREATE,0,0);
-  while (GetCapture()==h)
+  while (GetCapture()==h && (!hwnd || !hwnd->m_hashaddestroy))
   {
     SWELL_RunMessageLoop();
     Sleep(10);
@@ -3672,18 +3671,20 @@ void SWELL_InitiateDragDrop(HWND hwnd, RECT* srcrect, const char* srcfn, void (*
   swell_dragsrc_hwnd=NULL;
   DestroyWindow(h);
 
-  if (is_osw_cursor && hwnd && GetFocus() != hwnd)
+  if (is_osw_cursor && hwnd && !hwnd->m_hashaddestroy && GetFocus() != hwnd)
   {
     SWELL_OSWINDOW osw = swell_oswindow_from_hwnd(hwnd);
-    gdk_window_set_cursor(osw,NULL);
+    if (osw) gdk_window_set_cursor(osw,NULL);
   }
   swell_dragsrc_fn = NULL;
+  if (hwnd) hwnd->Release();
 }
 
 // owner owns srclist, make copies here etc
 void SWELL_InitiateDragDropOfFileList(HWND hwnd, RECT *srcrect, const char **srclist, int srccount, HICON icon)
 {
   swell_dragsrc_fn = srccount>0 ? srclist[0] : NULL;
+  if (hwnd) hwnd->Retain();
   const bool is_osw_cursor = s_last_setcursor_oswnd && swell_oswindow_from_hwnd(hwnd) == s_last_setcursor_oswnd;
   dropSourceInfo info;
   info.srclist = srclist;
@@ -3694,7 +3695,7 @@ void SWELL_InitiateDragDropOfFileList(HWND hwnd, RECT *srcrect, const char **src
   swell_dragsrc_hwnd=h;
   h->m_private_data = (INT_PTR) &info;
   dropSourceWndProc(h,WM_CREATE,0,0);
-  while (GetCapture()==h)
+  while (GetCapture()==h && (!hwnd || !hwnd->m_hashaddestroy))
   {
     SWELL_RunMessageLoop();
     Sleep(10);
@@ -3704,12 +3705,13 @@ void SWELL_InitiateDragDropOfFileList(HWND hwnd, RECT *srcrect, const char **src
   swell_dragsrc_hwnd=NULL;
   DestroyWindow(h);
 
-  if (is_osw_cursor && hwnd && GetFocus() != hwnd)
+  if (is_osw_cursor && hwnd && !hwnd->m_hashaddestroy && GetFocus() != hwnd)
   {
     SWELL_OSWINDOW osw = swell_oswindow_from_hwnd(hwnd);
-    gdk_window_set_cursor(osw,NULL);
+    if (osw) gdk_window_set_cursor(osw,NULL);
   }
   swell_dragsrc_fn = NULL;
+  if (hwnd) hwnd->Release();
 }
 
 void SWELL_FinishDragDrop() { }
@@ -3996,9 +3998,10 @@ BOOL GetMonitorInfo(HMONITOR hmon, void *inf)
   if (a->cbSize > sizeof(MONITORINFO))
   {
     const int maxlen = (int) (a->cbSize - sizeof(MONITORINFO));
-    const char *s = gdk_screen_get_monitor_plug_name(defscr,monidx);
+    char *s = gdk_screen_get_monitor_plug_name(defscr,monidx);
     if (!s) return FALSE;
     lstrcpyn_safe(a->szDevice,s,maxlen);
+    g_free(s);
   }
 
   return TRUE;
@@ -4016,7 +4019,11 @@ void SWELL_SetViewGL(HWND h, char wantGL)
     {
       static GLint att[] = { GLX_RGBA, None };
       XVisualInfo* vi = glXChooseVisual(bs->native_disp, 0, att);
-      bs->gl_ctx = glXCreateContext(bs->native_disp,vi,NULL,1);
+      if (vi)
+      {
+        bs->gl_ctx = glXCreateContext(bs->native_disp,vi,NULL,1);
+        XFree(vi);
+      }
     }
     else if (!wantGL && bs->gl_ctx)
     {
@@ -4047,7 +4054,7 @@ bool SWELL_SetGLContextToView(HWND h)
       bridgeState *bs = (bridgeState*)h->m_private_data;
       if (bs->gl_ctx)
       {
-        glXMakeCurrent(bs->native_disp, bs->native_w, bs->gl_ctx);
+        if (!glXMakeCurrent(bs->native_disp, bs->native_w, bs->gl_ctx)) return false;
         s_last_gl_ctx = bs;
         return true;
       }

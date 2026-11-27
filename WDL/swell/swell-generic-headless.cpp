@@ -75,9 +75,17 @@ void SWELL_initargs(int *argc, char ***argv)
 {
 }
 
-void swell_oswindow_updatetoscreen(HWND hwnd, RECT *rect)
+#ifdef SWELL_LICE_GDI
+LICE_IBitmap *swell_oswindow_acquire_bitmap(LICE_IBitmap *bitmap, int x, int y, int w, int h)
 {
+  return new LICE_SubBitmap(bitmap, x, y, w, h);
 }
+
+void swell_oswindow_release_bitmap(HWND hwnd, LICE_IBitmap *bitmap, const RECT *dirty)
+{
+  delete bitmap;
+}
+#endif
 
 void swell_oswindow_manage(HWND hwnd, bool wantfocus)
 {
@@ -141,10 +149,13 @@ bool GetWindowRect(HWND hwnd, RECT *r)
   }
 
   r->left=r->top=0; 
+  hwnd->Retain();
   ClientToScreen(hwnd,(LPPOINT)r);
   r->right = r->left + hwnd->m_position.right - hwnd->m_position.left;
   r->bottom = r->top + hwnd->m_position.bottom - hwnd->m_position.top;
-  return true;
+  const bool destroyed = hwnd->m_hashaddestroy != 0;
+  hwnd->Release();
+  return !destroyed;
 }
 
 void swell_oswindow_begin_resize(SWELL_OSWINDOW wnd) { }
