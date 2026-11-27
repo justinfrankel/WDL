@@ -624,7 +624,7 @@ void WDL_CursesEditor::loadLines(FILE *fh)
       if (!fs) fs = new WDL_FastString(line);
       else fs->Append(line);
 
-      if (fs->Get()[fs->GetLength()-1] == '\n' || fs->GetLength() > 32*1024*1024) break;
+      if (!fs->GetLength() || fs->Get()[fs->GetLength()-1] == '\n' || fs->GetLength() > 32*1024*1024) break;
     }
     if (!fs) break;
 
