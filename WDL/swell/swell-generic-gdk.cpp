@@ -149,6 +149,18 @@ static Window s_ddrop_forward_last_source; // external source of drag/drop, gets
 static DWORD s_ddrop_forward_last_source_time; // last time source was known to be valid, treat as invalid after some small interval (10s?)
 static bool s_ddrop_forward_last_has_dropped;
 
+static GdkDragContext *s_ddrop_defer_finish; // defer gdk_drop_finish until after we converted the type
+static DWORD s_ddrop_defer_finish_until;
+static void cleanup_dragctx()
+{
+  if (s_ddrop_defer_finish)
+  {
+    gdk_drop_finish(s_ddrop_defer_finish,TRUE,GDK_CURRENT_TIME);
+    g_object_unref(s_ddrop_defer_finish);
+    s_ddrop_defer_finish = NULL;
+  }
+}
+
 static SWELL_CursorResourceIndex *SWELL_curmodule_cursorresource_head;
 
 static int s_cursor_vis_cnt;
@@ -1760,6 +1772,8 @@ static void OnSelectionNotifyEvent(GdkEventSelection *b)
     gint unitsz=0;
     gint sz=gdk_selection_property_get(b->window,&gptr,&fmt,&unitsz);
 
+    cleanup_dragctx(); // call gdk_drop_finish before sending WM_DROPFILES
+
     if (sz>0 && gptr)
     {
       POINT pt2 = s_ddrop_pt;
@@ -2081,6 +2095,14 @@ void SWELL_RunEvents()
 
     GMainContext *ctx=g_main_context_default();
     while (g_main_context_iteration(ctx,FALSE)) {}
+
+    if (s_ddrop_defer_finish && (GetTickCount() - s_ddrop_defer_finish_until)>500)
+    {
+#ifdef _DEBUG
+      printf("swell-generic-gdk: cleaning up gdk drag context after timeout from stale drag\n");
+#endif
+      cleanup_dragctx();
+    }
 
     DWORD dt;
     if (s_ddrop_forward_last_has_dropped &&
@@ -3205,13 +3227,16 @@ static bool OnDragEventDelegate(GdkEvent *evt)
           GdkDragContext *ctx = e->context;
           if (ctx)
           {
+            cleanup_dragctx();
             s_ddrop_hwnd = hwnd;
             s_ddrop_pt.x = (int)e->x_root;
             s_ddrop_pt.y = (int)e->y_root;
+            s_ddrop_defer_finish = ctx;
+            s_ddrop_defer_finish_until = GetTickCount();
+            g_object_ref(s_ddrop_defer_finish);
 
             GdkAtom srca = gdk_drag_get_selection(ctx);
             gdk_selection_convert(e->window,srca,urilistatom(),e->time);
-            gdk_drop_finish(ctx,TRUE,e->time);
           }
         }
         if (SWELL_DDrop_onDragLeave) SWELL_DDrop_onDragLeave();
