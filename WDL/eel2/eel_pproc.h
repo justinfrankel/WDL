@@ -110,7 +110,7 @@ public:
           {
             const int line_ref = atoi(err);
             while (*err >= '0' && *err <= '9') err++;
-            m_tmp.SetFormatted(512,"%d: preprocessor%s%s",input_linecnt+line_ref,*err && *err != ':' ? ": ":"",err);
+            m_tmp.SetFormatted(512,"%d: preprocessor%s%s",input_linecnt-lc+line_ref,*err && *err != ':' ? ": ":"",err);
             return m_tmp.Get();
           }
         }
