@@ -30,9 +30,6 @@ static HMENU g_swell_defaultmenu,g_swell_defaultmenumodal;
 bool SWELL_owned_windows_levelincrease=false;
 
 #include "swell-internal.h"
-#ifdef SWELL_RUNTIME_IMPORTS
-#include <gdk-imports.h>
-#endif
 
 static SWELL_DialogResourceIndex *resById(SWELL_DialogResourceIndex *reshead, const char *resid)
 {
@@ -92,9 +89,7 @@ void swell_dlg_destroyspare()
   }
   if (s_spare) 
   { 
-#ifdef SWELL_TARGET_GDK
-    gdk_window_destroy(s_spare);
-#endif
+    swell_oswindow_destroy_spare(s_spare);
     s_spare=NULL; 
   }
 }
@@ -128,7 +123,7 @@ void EndDialog(HWND wnd, int ret)
     void RecurseDestroyWindow(HWND);
     SendMessage(wnd,WM_DESTROY,0,0);
     #ifndef SWELL_NO_SPARE_MODALDLG
-      if (wnd->m_oswindow && wnd->m_visible)
+      if (wnd->m_oswindow && wnd->m_visible && swell_oswindow_can_reuse())
       {
         swell_dlg_destroyspare();
         s_spare_rect = wnd->m_position;
