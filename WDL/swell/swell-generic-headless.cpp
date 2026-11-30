@@ -25,13 +25,14 @@
 
 #include "swell.h"
 
-#ifndef SWELL_TARGET_GDK
-
 #include "swell-internal.h"
+#include "swell-platform.h"
 #include "swell-dlggen.h"
 #include "../wdlcstring.h"
 
-void swell_oswindow_destroy(HWND hwnd)
+void swell_oswindow_destroy_spare_headless(SWELL_OSWINDOW) { }
+
+void swell_oswindow_destroy_headless(HWND hwnd)
 {
   if (hwnd && hwnd->m_oswindow)
   {
@@ -43,17 +44,13 @@ void swell_oswindow_destroy(HWND hwnd)
 #endif
   }
 }
-void swell_oswindow_update_text(HWND hwnd)
-{
-  if (hwnd) printf("SWELL: swt '%s'\n",hwnd->m_title.Get());
+void swell_oswindow_update_text_headless(HWND) { }
 
-}
-
-void swell_oswindow_maximize(HWND, bool wantmax)
+void swell_oswindow_maximize_headless(HWND, bool wantmax)
 {
 }
 
-void swell_oswindow_focus(HWND hwnd)
+void swell_oswindow_focus_headless(HWND hwnd)
 {
   if (!hwnd)
   {
@@ -66,28 +63,24 @@ void swell_oswindow_focus(HWND hwnd)
   }
 }
 
-void swell_recalcMinMaxInfo(HWND hwnd)
+void swell_recalcMinMaxInfo_headless(HWND hwnd)
 {
 }
 
-
-void SWELL_initargs(int *argc, char ***argv)
-{
-}
 
 #ifdef SWELL_LICE_GDI
-LICE_IBitmap *swell_oswindow_acquire_bitmap(LICE_IBitmap *bitmap, int x, int y, int w, int h)
+LICE_IBitmap *swell_oswindow_acquire_bitmap_headless(LICE_IBitmap *bitmap, int x, int y, int w, int h)
 {
   return new LICE_SubBitmap(bitmap, x, y, w, h);
 }
 
-void swell_oswindow_release_bitmap(HWND hwnd, LICE_IBitmap *bitmap, const RECT *dirty)
+void swell_oswindow_release_bitmap_headless(HWND hwnd, LICE_IBitmap *bitmap, const RECT *dirty)
 {
   delete bitmap;
 }
 #endif
 
-void swell_oswindow_manage(HWND hwnd, bool wantfocus)
+void swell_oswindow_manage_headless(HWND hwnd, bool wantfocus)
 {
   if (!hwnd) return;
 
@@ -96,33 +89,36 @@ void swell_oswindow_manage(HWND hwnd, bool wantfocus)
 
   if (isVis != wantVis)
   {
-    if (!wantVis) swell_oswindow_destroy(hwnd);
+    if (!wantVis) swell_oswindow_destroy_headless(hwnd);
     else 
     {
        // generic implementation
       hwnd->m_oswindow = hwnd;
-      if (wantfocus) swell_oswindow_focus(hwnd);
+      if (wantfocus) swell_oswindow_focus_headless(hwnd);
     }
   }
-  if (wantVis) swell_oswindow_update_text(hwnd);
 }
 
-void SWELL_RunEvents()
+
+
+bool swell_oswindow_can_reuse_headless() { return false; }
+
+void SWELL_RunEvents_headless()
 {
 }
 
 
-void swell_oswindow_update_exstyle(HWND) {}
+void swell_oswindow_update_exstyle_headless(HWND) {}
 
-void swell_oswindow_update_style(HWND hwnd, LONG oldstyle)
+void swell_oswindow_update_style_headless(HWND hwnd, LONG oldstyle)
 {
 }
 
-void swell_oswindow_update_enable(HWND hwnd)
+void swell_oswindow_update_enable_headless(HWND hwnd)
 {
 }
 
-int SWELL_SetWindowLevel(HWND hwnd, int newlevel)
+int SWELL_SetWindowLevel_headless(HWND hwnd, int newlevel)
 {
   int rv=0;
   if (hwnd)
@@ -133,7 +129,7 @@ int SWELL_SetWindowLevel(HWND hwnd, int newlevel)
   return rv;
 }
 
-void SWELL_GetViewPort(RECT *r, const RECT *sourcerect, bool wantWork)
+void SWELL_GetViewPort_headless(RECT *r, const RECT *sourcerect, bool wantWork)
 {
   r->left=r->top=0;
   r->right=1024;
@@ -141,7 +137,7 @@ void SWELL_GetViewPort(RECT *r, const RECT *sourcerect, bool wantWork)
 }
 
 
-bool GetWindowRect(HWND hwnd, RECT *r)
+bool GetWindowRect_headless(HWND hwnd, RECT *r)
 {
   if (!hwnd) return false;
   if (hwnd->m_oswindow)
@@ -160,25 +156,25 @@ bool GetWindowRect(HWND hwnd, RECT *r)
   return !destroyed;
 }
 
-void swell_oswindow_begin_resize(SWELL_OSWINDOW wnd) { }
-void swell_oswindow_resize(SWELL_OSWINDOW wnd, int reposflag, RECT f) { }
-void swell_oswindow_postresize(HWND hwnd, RECT f) { }
-void swell_oswindow_invalidate(HWND hwnd, const RECT *r) { }
+void swell_oswindow_begin_resize_headless(SWELL_OSWINDOW wnd) { }
+void swell_oswindow_resize_headless(SWELL_OSWINDOW wnd, int reposflag, RECT f) { }
+void swell_oswindow_postresize_headless(HWND hwnd, RECT f) { }
+void swell_oswindow_invalidate_headless(HWND hwnd, const RECT *r) { }
 
-void UpdateWindow(HWND hwnd) { }
+void UpdateWindow_headless(HWND hwnd) { }
 
 static WDL_IntKeyedArray<HANDLE> m_clip_recs(GlobalFree);
 static WDL_PtrList<char> m_clip_curfmts;
 
-bool OpenClipboard(HWND hwndDlg)
+bool OpenClipboard_headless(HWND hwndDlg)
 { 
-  RegisterClipboardFormat(NULL);
+  RegisterClipboardFormat_headless(NULL);
   return true; 
 }
 
-void CloseClipboard() { }
+void CloseClipboard_headless() { }
 
-UINT EnumClipboardFormats(UINT lastfmt)
+UINT EnumClipboardFormats_headless(UINT lastfmt)
 {
   int x=0;
   for (;;)
@@ -191,24 +187,24 @@ UINT EnumClipboardFormats(UINT lastfmt)
   }
 }
 
-HANDLE GetClipboardData(UINT type)
+HANDLE GetClipboardData_headless(UINT type)
 {
   return m_clip_recs.Get(type);
 }
 
 
-void EmptyClipboard()
+void EmptyClipboard_headless()
 {
   m_clip_recs.DeleteAll();
 }
 
-void SetClipboardData(UINT type, HANDLE h)
+void SetClipboardData_headless(UINT type, HANDLE h)
 {
   if (h) m_clip_recs.Insert(type,h);
   else m_clip_recs.Delete(type);
 }
 
-UINT RegisterClipboardFormat(const char *desc)
+UINT RegisterClipboardFormat_headless(const char *desc)
 {
   if (!m_clip_curfmts.GetSize())
   {
@@ -225,25 +221,25 @@ UINT RegisterClipboardFormat(const char *desc)
 }
 
 
-void GetCursorPos(POINT *pt)
+void GetCursorPos_headless(POINT *pt)
 {
   pt->x=0;
   pt->y=0;
 }
 
 
-WORD GetAsyncKeyState(int key)
+WORD GetAsyncKeyState_headless(int key)
 {
   return 0;
 }
 
 
-DWORD GetMessagePos()
+DWORD GetMessagePos_headless()
 {  
   return 0;
 }
 
-HWND SWELL_CreateXBridgeWindow(HWND viewpar, void **wref, const RECT *r)
+HWND SWELL_CreateXBridgeWindow_headless(HWND viewpar, void **wref, const RECT *r)
 {
   *wref = NULL;
   return NULL;
@@ -251,86 +247,83 @@ HWND SWELL_CreateXBridgeWindow(HWND viewpar, void **wref, const RECT *r)
 
 
 
-void SWELL_InitiateDragDrop(HWND hwnd, RECT* srcrect, const char* srcfn, void (*callback)(const char* dropfn))
+void SWELL_InitiateDragDrop_headless(HWND hwnd, RECT* srcrect, const char* srcfn, void (*callback)(const char* dropfn))
 {
 }
 
 // owner owns srclist, make copies here etc
-void SWELL_InitiateDragDropOfFileList(HWND hwnd, RECT *srcrect, const char **srclist, int srccount, HICON icon)
+void SWELL_InitiateDragDropOfFileList_headless(HWND hwnd, RECT *srcrect, const char **srclist, int srccount, HICON icon)
 {
 }
 
-void SWELL_FinishDragDrop() { }
+void SWELL_FinishDragDrop_headless() { }
 
 static HCURSOR m_last_setcursor;
 
-void SWELL_SetCursor(HCURSOR curs)
+void SWELL_SetCursor_headless(HCURSOR curs)
 {
   m_last_setcursor=curs;
 }
 
-HCURSOR SWELL_GetCursor()
+HCURSOR SWELL_GetCursor_headless()
 {
   return m_last_setcursor;
 }
-HCURSOR SWELL_GetLastSetCursor()
+HCURSOR SWELL_GetLastSetCursor_headless()
 {
   return m_last_setcursor;
 }
 
 static int m_curvis_cnt;
-bool SWELL_IsCursorVisible()
+bool SWELL_IsCursorVisible_headless()
 {
   return m_curvis_cnt>=0;
 }
 
-int SWELL_ShowCursor(BOOL bShow)
+int SWELL_ShowCursor_headless(BOOL bShow)
 {
   m_curvis_cnt += (bShow?1:-1);
   return m_curvis_cnt;
 }
 
-BOOL SWELL_SetCursorPos(int X, int Y)
+BOOL SWELL_SetCursorPos_headless(int X, int Y)
 {  
   return false;
 }
 
-HCURSOR SWELL_LoadCursorFromFile(const char *fn)
+HCURSOR SWELL_LoadCursorFromFile_headless(const char *fn)
 {
   return NULL;
 }
 
 
-static SWELL_CursorResourceIndex *SWELL_curmodule_cursorresource_head;
-
-HCURSOR SWELL_LoadCursor(const char *_idx)
+HCURSOR SWELL_LoadCursor_headless(const char *_idx)
 {
   return NULL;
 }
 
 
 
-void SWELL_Register_Cursor_Resource(const char *idx, const char *name, int hotspot_x, int hotspot_y)
-{
-  SWELL_CursorResourceIndex *ri = (SWELL_CursorResourceIndex*)malloc(sizeof(SWELL_CursorResourceIndex));
-  ri->hotspot.x = hotspot_x;
-  ri->hotspot.y = hotspot_y;
-  ri->resname=name;
-  ri->cachedCursor=0;
-  ri->resid = idx;
-  ri->_next = SWELL_curmodule_cursorresource_head;
-  SWELL_curmodule_cursorresource_head = ri;
-}
-
-int SWELL_KeyToASCII(int wParam, int lParam, int *newflags)
+int SWELL_KeyToASCII_headless(int wParam, int lParam, int *newflags)
 {
   return 0;
 }
 
-int swell_is_app_inactive() { return 0; }
+int swell_is_app_inactive_headless() { return 0; }
 
-void *SWELL_GetOSWindow(HWND hwnd, const char *type) { return NULL; }
-void *SWELL_GetOSEvent(const char *type) { return NULL; }
+void *SWELL_GetOSWindow_headless(HWND hwnd, const char *type) { return NULL; }
+void *SWELL_GetOSEvent_headless(const char *type) { return NULL; }
 
-#endif
+void SWELL_SetViewGL_headless(HWND, char) { }
+bool SWELL_GetViewGL_headless(HWND) { return false; }
+bool SWELL_SetGLContextToView_headless(HWND) { return false; }
+BOOL EnumDisplayMonitors_headless(HDC, const LPRECT, MONITORENUMPROC, LPARAM) { return FALSE; }
+BOOL GetMonitorInfo_headless(HMONITOR, void *) { return FALSE; }
+void swell_scaling_init_headless(bool) { }
+bool swell_oswindow_set_fullscreen_headless(HWND, int) { return false; }
+void swell_oswindow_reactivate_app_headless() { }
+void swell_oswindow_prevent_screensaver_headless(bool, const char *) { }
+void swell_oswindow_ime_focus_headless(HWND) { }
+void swell_oswindow_ime_update_headless(HWND, HWND, const RECT *, const char *, int, int) { }
+
 #endif

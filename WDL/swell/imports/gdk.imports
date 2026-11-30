@@ -76,6 +76,7 @@ gdk_window_focus
 gdk_window_fullscreen
 gdk_window_get_display
 gdk_window_get_effective_parent
+gdk_window_get_frame_extents
 gdk_window_get_geometry
 gdk_window_get_pointer
 gdk_window_get_root_origin
