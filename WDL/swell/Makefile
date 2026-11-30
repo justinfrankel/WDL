@@ -171,6 +171,7 @@ swell-gdi-generic.o: $(SWELL_HEADERS)
 swell-gdi-lice.o: $(SWELL_HEADERS)
 swell-kb-generic.o: $(SWELL_HEADERS)
 swell-miscdlg-generic.o: $(SWELL_HEADERS)
+swell-generic-gdk.o: $(SWELL_HEADERS)
 swell-modstub-generic.o: $(SWELL_HEADERS)
 swell-appstub-generic.o: $(SWELL_HEADERS)
 
