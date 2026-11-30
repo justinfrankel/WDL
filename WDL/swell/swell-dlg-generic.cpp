@@ -30,6 +30,9 @@ static HMENU g_swell_defaultmenu,g_swell_defaultmenumodal;
 bool SWELL_owned_windows_levelincrease=false;
 
 #include "swell-internal.h"
+#ifdef SWELL_RUNTIME_IMPORTS
+#include <gdk-imports.h>
+#endif
 
 static SWELL_DialogResourceIndex *resById(SWELL_DialogResourceIndex *reshead, const char *resid)
 {

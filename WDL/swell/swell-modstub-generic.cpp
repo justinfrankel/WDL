@@ -103,14 +103,6 @@ public:
       exit(2);
     }
 
-    for (int x = 0; x < 5; x++)
-    {
-      if (x) snprintf(fn,sizeof(fn),"SWELL_WANT_LOAD_LIBRARY%d",x+1);
-      const char *preload_fn = (const char *)dlsym(tmp,x ? fn : "SWELL_WANT_LOAD_LIBRARY");
-      if (!preload_fn || !*preload_fn) break;
-      if (dlopen(preload_fn,RTLD_LAZY|RTLD_GLOBAL)) break;
-    }
-
     *(void **)&SWELLAPI_GetFunc = dlsym(tmp,"SWELLAPI_GetFunc"); 
       
     if (SWELLAPI_GetFunc && SWELLAPI_GetFunc(NULL)==(void*)0x100) 
