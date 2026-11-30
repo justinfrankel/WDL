@@ -27,16 +27,6 @@
 
 //#define SWELL_GDK_IMPROVE_WINDOWRECT // does not work yet (gdk_window_get_frame_extents() does not seem to be sufficiently reliable)
 
-#ifdef SWELL_PRELOAD
-#define STR(x) #x
-#define STR2(x) STR(x)
-extern "C" {
-  char __attribute__ ((visibility ("default"))) SWELL_WANT_LOAD_LIBRARY[] = STR2(SWELL_PRELOAD);
-};
-#undef STR
-#undef STR2
-#endif
-
 #ifdef SWELL_TARGET_GDK
 
 #include "swell-internal.h"
@@ -57,13 +47,36 @@ extern "C" {
 #include <GL/gl.h>
 #include <GL/glx.h>
 
+#if SWELL_TARGET_GDK == 3
+extern "C" {
+  typedef struct _GdkMonitor GdkMonitor;
+  GdkMonitor *gdk_display_get_primary_monitor(GdkDisplay *) __attribute__((weak));
+  void gdk_drag_drop_done(GdkDragContext *, gboolean) __attribute__((weak));
+  int gdk_monitor_get_scale_factor(GdkMonitor *) __attribute__((weak));
+  void gdk_set_allowed_backends(const gchar *) __attribute__((weak));
+  void gdk_x11_display_set_window_scale(GdkDisplay *, gint) __attribute__((weak));
+}
+#endif
+
+#ifdef SWELL_RUNTIME_IMPORTS
+#define SWELL_DEFINE_IMPORTS
+#include <gdk-imports.h>
+#undef SWELL_DEFINE_IMPORTS
+__attribute__((constructor)) static void load_gdk()
+{
+  if (!swell_load_gdk())
+  {
+    fputs("SWELL: could not load GDK for X11\n", stderr);
+    exit(2);
+  }
+}
+#endif
+
 #ifdef SWELL_SUPPORT_GTK
 void swell_im_update_candidates_location();
 extern HWND swell_ime_target;
 extern GtkIMContext *swell_ime_context;
 #endif
-
-static void (*_gdk_drag_drop_done)(GdkDragContext *, gboolean); // may not always be available
 
 static guint32 _gdk_x11_window_get_desktop(GdkWindow *window)
 {
@@ -496,18 +509,17 @@ void SWELL_initargs(int *argc, char ***argv)
   {
     XInitThreads();
 #if SWELL_TARGET_GDK == 3
-    void (*_gdk_set_allowed_backends)(const char *);
-
-    *(void **)&_gdk_drag_drop_done = dlsym(RTLD_DEFAULT,"gdk_drag_drop_done");
-    *(void **)&_gdk_set_allowed_backends = dlsym(RTLD_DEFAULT,"gdk_set_allowed_backends");
-
-    if (_gdk_set_allowed_backends)
-      _gdk_set_allowed_backends("x11");
+    char *backend = g_strdup(getenv("GDK_BACKEND"));
+    setenv("GDK_BACKEND", "x11", 1);
+    if (gdk_set_allowed_backends)
+      gdk_set_allowed_backends("x11");
 #endif
 
     if (!SWELL_gdk_active)
       SWELL_gdk_active = gdk_init_check(argc,argv) ? 1 : -1;
 #if SWELL_TARGET_GDK == 3
+    if (backend) { setenv("GDK_BACKEND", backend, 1); g_free(backend); }
+    else unsetenv("GDK_BACKEND");
     if (SWELL_gdk_active > 0 && !GDK_IS_X11_DISPLAY(gdk_display_get_default())) SWELL_gdk_active = -1;
 #endif
     if (SWELL_gdk_active > 0)
@@ -3553,7 +3565,9 @@ struct dropSourceInfo {
     free(srcfn); 
     if (dragctx)
     {
-      if (_gdk_drag_drop_done) _gdk_drag_drop_done(dragctx,state!=0);
+#if SWELL_TARGET_GDK == 3
+      if (gdk_drag_drop_done) gdk_drag_drop_done(dragctx,state!=0);
+#endif
       g_object_unref(dragctx);
     }
   }
@@ -3965,38 +3979,22 @@ void swell_scaling_init(bool no_auto_hidpi)
 {
   #if SWELL_TARGET_GDK == 3
 
-  if (!no_auto_hidpi && g_swell_ui_scale == 256)
+  if (!no_auto_hidpi && g_swell_ui_scale == 256 &&
+      gdk_display_get_primary_monitor && gdk_monitor_get_scale_factor)
   {
-    int (*gsf)(void*);
-    void * (*gpm)(GdkDisplay *);
-    *(void **)&gsf = dlsym(RTLD_DEFAULT,"gdk_monitor_get_scale_factor");
-    *(void **)&gpm = dlsym(RTLD_DEFAULT,"gdk_display_get_primary_monitor");
-
-    if (gpm && gsf)
+    GdkDisplay *display = gdk_display_get_default();
+    GdkMonitor *monitor = display ? gdk_display_get_primary_monitor(display) : NULL;
+    if (monitor)
     {
-      GdkDisplay *gdkdisp = gdk_display_get_default();
-      if (gdkdisp)
-      {
-        void *m = gpm(gdkdisp);
-        if (m)
-        {
-          int sf = gsf(m);
-          if (sf > 1 && sf < 8)
-            g_swell_ui_scale = sf*256;
-        }
-      }
+      const int scale = gdk_monitor_get_scale_factor(monitor);
+      if (scale > 1 && scale < 8) g_swell_ui_scale = scale*256;
     }
   }
 
-  if (g_swell_ui_scale != 256)
+  if (g_swell_ui_scale != 256 && gdk_x11_display_set_window_scale)
   {
-    GdkDisplay *gdkdisp = gdk_display_get_default();
-    if (gdkdisp)
-    {
-      void (*p)(GdkDisplay*, gint);
-      *(void **)&p = dlsym(RTLD_DEFAULT,"gdk_x11_display_set_window_scale");
-      if (p) p(gdkdisp,1);
-    }
+    GdkDisplay *display = gdk_display_get_default();
+    if (display) gdk_x11_display_set_window_scale(display,1);
   }
   #endif
 }

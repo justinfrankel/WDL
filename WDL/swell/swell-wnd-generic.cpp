@@ -31,6 +31,9 @@
 #define SWELL_INTERNAL_MERGESORT_IMPL
 #define SWELL_INTERNAL_HTREEITEM_IMPL
 #include "swell-internal.h"
+#ifdef SWELL_RUNTIME_IMPORTS
+#include <gdk-imports.h>
+#endif
 
 #include <math.h>
 #include "../mutex.h"

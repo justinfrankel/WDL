@@ -14,6 +14,7 @@ ifeq ($(ARCH), aarch64)
 endif
 
 PKG_CONFIG = pkg-config
+IMPORT_DIR := build/imports
 
 COMPILER=GCC
 
@@ -111,45 +112,22 @@ OBJS = $(SWELL_OBJS)
 ifndef NOGDK
   ifdef GDK2
     CFLAGS += -DSWELL_TARGET_GDK=2 $(shell $(PKG_CONFIG) --cflags gdk-2.0)
-    ifndef PRELOAD_GDK
-      LINKEXTRA += $(shell $(PKG_CONFIG) --libs gdk-2.0 gio-2.0)
-    else
-      LINKEXTRA += -lX11 -lXi
-      CFLAGS += -DSWELL_PRELOAD="libgdk-x11-2.0.so.0"
-    endif
   else
     ifndef SWELL_GDK_ONLY
       CFLAGS += -DSWELL_TARGET_GDK=3 $(shell $(PKG_CONFIG) --cflags gtk+-3.0) -DSWELL_SUPPORT_GTK
     else
       CFLAGS += -DSWELL_TARGET_GDK=3 $(shell $(PKG_CONFIG) --cflags gdk-3.0)
     endif
-    ifndef PRELOAD_GDK
-      ifndef SWELL_GDK_ONLY
-        LINKEXTRA += $(shell $(PKG_CONFIG) --libs gtk+-3.0)
-      else
-        LINKEXTRA += $(shell $(PKG_CONFIG) --libs gdk-3.0 gio-2.0)
-      endif
-    else
-      LINKEXTRA += -lX11 -lXi
-      CFLAGS += -DSWELL_PRELOAD="libgdk-3.so.0"
-    endif
   endif
-  CFLAGS += -DSWELL_LICE_GDI
+  CFLAGS += -DSWELL_RUNTIME_IMPORTS -DSWELL_LICE_GDI -I$(IMPORT_DIR) -iquote .
+  CFLAGS += $(shell $(PKG_CONFIG) --cflags x11 xi gio-2.0 cairo gdk-pixbuf-2.0 pango gl)
   OBJS += $(LICE_OBJS)
 
   ifndef NOFREETYPE
     CFLAGS += -DSWELL_FREETYPE $(shell $(PKG_CONFIG) --cflags freetype2)
-    ifndef PRELOAD_GDK
-      LINKEXTRA += $(shell $(PKG_CONFIG) --libs freetype2)
-    endif
     ifndef NOFONTCONFIG
-      CFLAGS += -DSWELL_FONTCONFIG
-      LINKEXTRA += -lfontconfig
+      CFLAGS += -DSWELL_FONTCONFIG $(shell $(PKG_CONFIG) --cflags fontconfig)
     endif
-  endif
-  LINKEXTRA += -lGL
-  ifdef PRELOAD_GDK
-    LINKEXTRA += -Wl,-z,lazy
   endif
 endif
 
@@ -161,6 +139,23 @@ default: libSwell$(DLL_EXT)
 
 SWELL_HEADERS=swell-dlggen.h swell-gdi-internalpool.h swell-menugen.h swell-types.h swell-functions.h swell-internal.h
 
+$(IMPORT_DIR):
+	mkdir -p $@
+
+.PHONY: force-imports
+$(IMPORT_DIR)/%-imports.h: imports/%.imports imports/generate.awk force-imports | $(IMPORT_DIR)
+	$(CC) $(CFLAGS) -E -P -x c $< -o $@.i
+	awk -v group=$* -f imports/generate.awk $@.i > $@.tmp
+	cmp -s $@.tmp $@ || mv $@.tmp $@
+	$(RM) $@.i $@.tmp
+
+ifndef NOGDK
+swell-generic-gdk.o swell-dlg-generic.o swell-wnd-generic.o: swell-dynload.h $(IMPORT_DIR)/gdk-imports.h
+swell-gdi-lice.o: swell-dynload.h $(IMPORT_DIR)/pixbuf-imports.h
+ifndef NOFREETYPE
+swell-gdi-lice.o: $(IMPORT_DIR)/fonts-imports.h
+endif
+endif
 swell.o: $(SWELL_HEADERS)
 swell-ini.o: $(SWELL_HEADERS)
 swell-wnd-generic.o: $(SWELL_HEADERS)
@@ -184,5 +179,8 @@ libSwell.colortheme: swell-gdi-generic.cpp $(SWELL_HEADERS)
 	$(CXX) $(CFLAGS) -o make-theme -DSWELL__MAKE_THEME swell-gdi-generic.cpp -lpthread
 	./make-theme > libSwell.colortheme
 
+IMPORT_HEADERS = $(patsubst imports/%.imports,$(IMPORT_DIR)/%-imports.h,$(wildcard imports/*.imports))
+
 clean: 
 	-rm -f -- $(OBJS) libSwell$(DLL_EXT) make-theme libSwell.colortheme
+	$(RM) $(IMPORT_HEADERS) $(IMPORT_HEADERS:%=%.i) $(IMPORT_HEADERS:%=%.tmp)
