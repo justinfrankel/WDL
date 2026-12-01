@@ -3505,6 +3505,18 @@ bool swell_wayland_init()
   unsetenv("XDG_ACTIVATION_TOKEN");
   unsetenv("DESKTOP_STARTUP_ID");
   init_private_xwayland();
+
+  /* WARNING WARNING UGLY UGLY GROSS GROSS STINKY STINKY
+   *
+   * SWS 2.14.0.7 expects SWELL to load GDK, even when using the Wayland
+   * backend.  This is fixed in https://github.com/reaper-oss/sws/pull/2051 but
+   * as of writing that hasn't landed yet, so we're including this hack
+   * instead. Whenever that PR lands, or whenever this comment here is sort of
+   * ancient, remove the next line and pretend we never committed this
+   * atrocity.
+   */
+  dlopen("libgdk-3.so.0", RTLD_LAZY | RTLD_GLOBAL);
+
   return true;
 }
 
