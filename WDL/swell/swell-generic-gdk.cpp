@@ -3857,6 +3857,44 @@ bool SWELL_IsCursorVisible_gdk()
 }
 
 
+#ifdef SWELL_LICE_GDI
+HCURSOR swell_create_bitmap_cursor_gdk(LICE_IBitmap *image, int hotspot_x, int hotspot_y)
+{
+  const int w = image->getWidth(), h = image->getHeight();
+  GdkPixbuf *pixbuf = gdk_pixbuf_new(GDK_COLORSPACE_RGB, TRUE, 8, w, h);
+  if (!pixbuf) return NULL;
+  unsigned char *dest = gdk_pixbuf_get_pixels(pixbuf);
+  const int stride = gdk_pixbuf_get_rowstride(pixbuf);
+  for (int y = 0; y < h; ++y)
+  {
+    const LICE_pixel *src = image->getBits() + (image->isFlipped() ? h-1-y : y) * image->getRowSpan();
+    for (int x = 0; x < w; ++x)
+    {
+      dest[4*x] = LICE_GETR(src[x]);
+      dest[4*x+1] = LICE_GETG(src[x]);
+      dest[4*x+2] = LICE_GETB(src[x]);
+      dest[4*x+3] = LICE_GETA(src[x]);
+    }
+    dest += stride;
+  }
+  GdkCursor *cursor = gdk_cursor_new_from_pixbuf(gdk_display_get_default(), pixbuf, hotspot_x, hotspot_y);
+  g_object_unref(pixbuf);
+  return (HCURSOR)cursor;
+}
+#endif
+
+BOOL DestroyCursor_gdk(HCURSOR cursor)
+{
+  if (!cursor || cursor == s_last_setcursor || (s_cursor_vis_cnt < 0 && cursor == s_last_cursor))
+    return FALSE;
+#if SWELL_TARGET_GDK == 2
+  gdk_cursor_unref((GdkCursor *)cursor);
+#else
+  g_object_unref(cursor);
+#endif
+  return TRUE;
+}
+
 void SWELL_SetCursor_gdk(HCURSOR curs)
 {
   if (s_last_setcursor == curs && SWELL_focused_oswindow == s_last_setcursor_oswnd) return;

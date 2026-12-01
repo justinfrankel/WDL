@@ -53,6 +53,7 @@
   X(void, SWELL_InitiateDragDropOfFileList, (HWND hwnd, RECT *rect, const char **files, int count, HICON icon), (hwnd, rect, files, count, icon)) \
   X(void, SWELL_FinishDragDrop, (), ()) \
   X(void, SWELL_SetCursor, (HCURSOR cursor), (cursor)) \
+  X(BOOL, DestroyCursor, (HCURSOR cursor), (cursor)) \
   X(HCURSOR, SWELL_GetCursor, (), ()) \
   X(HCURSOR, SWELL_GetLastSetCursor, (), ()) \
   X(bool, SWELL_IsCursorVisible, (), ()) \
@@ -85,6 +86,7 @@
 
 #ifdef SWELL_LICE_GDI
 #define SWELL_PLATFORM_BITMAP_API(X) \
+  X(HCURSOR, swell_create_bitmap_cursor, (LICE_IBitmap *image, int x, int y), (image, x, y)) \
   X(LICE_IBitmap *, swell_oswindow_acquire_bitmap, (LICE_IBitmap *bitmap, int x, int y, int w, int h), (bitmap, x, y, w, h)) \
   X(void, swell_oswindow_release_bitmap, (HWND hwnd, LICE_IBitmap *bitmap, const RECT *dirty), (hwnd, bitmap, dirty))
 #else

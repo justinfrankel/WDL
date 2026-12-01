@@ -69,6 +69,11 @@ void swell_recalcMinMaxInfo_headless(HWND hwnd)
 
 
 #ifdef SWELL_LICE_GDI
+HCURSOR swell_create_bitmap_cursor_headless(LICE_IBitmap *, int, int)
+{
+  return NULL;
+}
+
 LICE_IBitmap *swell_oswindow_acquire_bitmap_headless(LICE_IBitmap *bitmap, int x, int y, int w, int h)
 {
   return new LICE_SubBitmap(bitmap, x, y, w, h);
@@ -259,6 +264,11 @@ void SWELL_InitiateDragDropOfFileList_headless(HWND hwnd, RECT *srcrect, const c
 void SWELL_FinishDragDrop_headless() { }
 
 static HCURSOR m_last_setcursor;
+
+BOOL DestroyCursor_headless(HCURSOR)
+{
+  return FALSE;
+}
 
 void SWELL_SetCursor_headless(HCURSOR curs)
 {

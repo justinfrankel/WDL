@@ -27,6 +27,7 @@
 
 #include "swell.h"
 #include "swell-internal.h"
+#include "swell-platform.h"
 #ifdef SWELL_TARGET_GDK
 #include <gdk-pixbuf/gdk-pixbuf.h>
 #ifdef SWELL_RUNTIME_IMPORTS
@@ -1996,14 +1997,22 @@ HBITMAP CreateBitmap(int width, int height, int numplanes, int bitsperpixel, uns
 
 HICON CreateIconIndirect(const ICONINFO* iconinfo)
 {
-  if (WDL_NOT_NORMALLY(!iconinfo || !iconinfo->fIcon)) return 0;  
+  if (!iconinfo) return NULL;
   HGDIOBJ__* i=iconinfo->hbmColor;
   if (!HGDIOBJ_VALID(i,TYPE_BITMAP) ) return 0;
 
-  if (!i->typedata) return 0;
+  LICE_IBitmap *image = (LICE_IBitmap *)i->typedata;
+  if (!image) return NULL;
+  if (!iconinfo->fIcon)
+  {
+    if (!image->getBits() || iconinfo->xHotspot >= (DWORD)image->getWidth() ||
+        iconinfo->yHotspot >= (DWORD)image->getHeight())
+      return NULL;
+    return (HICON)swell_create_bitmap_cursor(image, iconinfo->xHotspot, iconinfo->yHotspot);
+  }
 
   LICE_MemBitmap *bm = new LICE_MemBitmap;
-  LICE_Copy(bm,(LICE_IBitmap*)i->typedata);
+  LICE_Copy(bm,image);
 
   HGDIOBJ__* icon=GDP_OBJECT_NEW();
   icon->type=TYPE_BITMAP;

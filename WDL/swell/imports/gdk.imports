@@ -1,5 +1,6 @@
 #if SWELL_TARGET_GDK == 2
 "libgdk-x11-2.0.so.0"
+gdk_cursor_unref
 gdk_display_get_window_at_pointer
 gdk_display_warp_pointer
 gdk_error_trap_pop
@@ -172,6 +173,11 @@ cairo_surface_set_user_data
 cairo_surface_status
 
 "libgdk_pixbuf-2.0.so.0"
+#ifdef SWELL_LICE_GDI
+gdk_pixbuf_get_pixels
+gdk_pixbuf_get_rowstride
+gdk_pixbuf_new
+#endif
 gdk_pixbuf_new_from_file
 
 "libgio-2.0.so.0"
