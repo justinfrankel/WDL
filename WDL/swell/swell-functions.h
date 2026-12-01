@@ -741,6 +741,9 @@ SWELL_API_DEFINE(HCURSOR, SWELL_LoadCursor,(const char *idx))
 #endif
 #define SetCursor(x) SWELL_SetCursor(x)
 SWELL_API_DEFINE(void, SWELL_SetCursor,(HCURSOR curs))
+#ifndef SWELL_TARGET_OSX
+SWELL_API_DEFINE(BOOL, DestroyCursor, (HCURSOR cursor))
+#endif
 
 
 #ifdef GetCursor
