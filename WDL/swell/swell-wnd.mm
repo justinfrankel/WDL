@@ -3558,8 +3558,14 @@ HWND SWELL_MakeButton(int def, const char *label, int idx, int x, int y, int w, 
       tr.origin.y -= floor((24-tr.size.height)*0.5);
       tr.size.height=24;
     }
-    tr.size.width += 14;
-    tr.origin.x -= 7;
+#ifdef MAC_OS_VERSION_26_0
+    // only needed with the 26.x sdk
+    if (SWELL_GetOSXVersion() < 0x2600)
+#endif
+    {
+      tr.size.width += 14;
+      tr.origin.x -= 7;
+    }
   }
   else
   {
@@ -4364,8 +4370,14 @@ HWND SWELL_MakeCombo(int idx, int x, int y, int w, int h, int flags)
     if (g_swell_osx_style&1)
     {
       rc.origin.y -= 2;
-      rc.origin.x -= 3;
-      rc.size.width += 3;
+#ifdef MAC_OS_VERSION_26_0
+      // only needed with the 26.x sdk
+      if (SWELL_GetOSXVersion() < 0x2600)
+#endif
+      {
+        rc.origin.x -= 3;
+        rc.size.width += 3;
+      }
     }
         
     [obj setSwellStyle:flags];
