@@ -14,6 +14,8 @@ ifeq ($(ARCH), aarch64)
 endif
 
 PKG_CONFIG = pkg-config
+OBJDUMP ?= objdump
+IMPORT_DIR := build/imports
 
 COMPILER=GCC
 
@@ -100,7 +102,7 @@ vpath %.cpp .. ../lice
 SWELL_OBJS = swell.o swell-ini.o swell-miscdlg-generic.o swell-wnd-generic.o \
              swell-menu-generic.o swell-kb-generic.o swell-dlg-generic.o \
              swell-gdi-generic.o swell-misc-generic.o swell-gdi-lice.o \
-             swell-generic-headless.o swell-generic-gdk.o \
+             swell-generic.o swell-generic-headless.o swell-generic-gdk.o \
              swell-appstub-generic.o swell-modstub-generic.o 
 
 LICE_OBJS = lice.o  lice_arc.o lice_colorspace.o lice_line.o lice_text.o \
@@ -111,45 +113,41 @@ OBJS = $(SWELL_OBJS)
 ifndef NOGDK
   ifdef GDK2
     CFLAGS += -DSWELL_TARGET_GDK=2 $(shell $(PKG_CONFIG) --cflags gdk-2.0)
-    ifndef PRELOAD_GDK
-      LINKEXTRA += $(shell $(PKG_CONFIG) --libs gdk-2.0 gio-2.0)
-    else
-      LINKEXTRA += -lX11 -lXi
-      CFLAGS += -DSWELL_PRELOAD="libgdk-x11-2.0.so.0"
-    endif
   else
+    ifdef WAYLAND
+      WAYLAND_PACKAGES := 'wayland-client >= 1.22' wayland-cursor wayland-egl xkbcommon 'glib-2.0 >= 2.68' gio-2.0 gio-unix-2.0 \
+        cairo libdecor-0 epoxy egl xcb-keysyms xcb-randr xcb-damage \
+        xcb-shape xcb-shm xcb-dri3 xcb-sync xcb-composite xcb-ewmh xcb-xtest xcb-record \
+        xcb-xfixes xcb-xkb xcb-image xcb-renderutil xcb-res libdrm
+      WAYLAND_PROTOCOLS := xdg-shell text-input-unstable-v3 xdg-activation-v1 xdg-toplevel-drag-v1 viewporter fractional-scale-v1 xdg-output-unstable-v1 cursor-shape-v1 pointer-warp-v1 pointer-constraints-unstable-v1 relative-pointer-unstable-v1 tablet-unstable-v2
+      ifdef VST3_SDK
+        WAYLAND_PACKAGES += 'wayland-server >= 1.22' libffi
+        WAYLAND_PROTOCOLS += linux-dmabuf-v1 linux-drm-syncobj-v1
+        CFLAGS += -DSWELL_WAYLAND_VST3
+        WAYLAND_OBJS += swell-vst3-wayland.o swell-wayland-delegate.o
+      endif
+      CFLAGS += -DSWELL_TARGET_WAYLAND $(shell $(PKG_CONFIG) --cflags $(WAYLAND_PACKAGES))
+      WAYLAND_OBJS += swell-generic-wayland.o swell-xwayland-bridge.o
+      SWELL_OBJS += $(WAYLAND_OBJS) wayland-core-protocol.o
+      WAYLAND_SCANNER ?= wayland-scanner
+      WAYLAND_PROTOCOLS_DIR := $(shell $(PKG_CONFIG) --variable=pkgdatadir wayland-protocols)
+      SWELL_OBJS += $(addsuffix -protocol.o,$(WAYLAND_PROTOCOLS))
+    endif
     ifndef SWELL_GDK_ONLY
       CFLAGS += -DSWELL_TARGET_GDK=3 $(shell $(PKG_CONFIG) --cflags gtk+-3.0) -DSWELL_SUPPORT_GTK
     else
       CFLAGS += -DSWELL_TARGET_GDK=3 $(shell $(PKG_CONFIG) --cflags gdk-3.0)
     endif
-    ifndef PRELOAD_GDK
-      ifndef SWELL_GDK_ONLY
-        LINKEXTRA += $(shell $(PKG_CONFIG) --libs gtk+-3.0)
-      else
-        LINKEXTRA += $(shell $(PKG_CONFIG) --libs gdk-3.0 gio-2.0)
-      endif
-    else
-      LINKEXTRA += -lX11 -lXi
-      CFLAGS += -DSWELL_PRELOAD="libgdk-3.so.0"
-    endif
   endif
-  CFLAGS += -DSWELL_LICE_GDI
+  CFLAGS += -DSWELL_RUNTIME_IMPORTS -DSWELL_LICE_GDI -I$(IMPORT_DIR) -iquote .
+  CFLAGS += $(shell $(PKG_CONFIG) --cflags x11-xcb xcb-icccm xcb-xinput gio-2.0 cairo gdk-pixbuf-2.0 pango gl)
   OBJS += $(LICE_OBJS)
 
   ifndef NOFREETYPE
     CFLAGS += -DSWELL_FREETYPE $(shell $(PKG_CONFIG) --cflags freetype2)
-    ifndef PRELOAD_GDK
-      LINKEXTRA += $(shell $(PKG_CONFIG) --libs freetype2)
-    endif
     ifndef NOFONTCONFIG
-      CFLAGS += -DSWELL_FONTCONFIG
-      LINKEXTRA += -lfontconfig
+      CFLAGS += -DSWELL_FONTCONFIG $(shell $(PKG_CONFIG) --cflags fontconfig)
     endif
-  endif
-  LINKEXTRA += -lGL
-  ifdef PRELOAD_GDK
-    LINKEXTRA += -Wl,-z,lazy
   endif
 endif
 
@@ -159,9 +157,27 @@ default: libSwell$(DLL_EXT)
 
 .PHONY: clean 
 
-SWELL_HEADERS=swell-dlggen.h swell-gdi-internalpool.h swell-menugen.h swell-types.h swell-functions.h swell-internal.h
+SWELL_HEADERS=swell-platform.h swell-dlggen.h swell-gdi-internalpool.h swell-menugen.h swell-types.h swell-functions.h swell-internal.h
 
-swell.o: $(SWELL_HEADERS)
+$(IMPORT_DIR):
+	mkdir -p $@
+
+.PHONY: force-imports
+$(IMPORT_DIR)/%-imports.h: imports/%.imports imports/generate.awk force-imports | $(IMPORT_DIR)
+	$(CC) $(CFLAGS) -E -P -x c $< -o $@.i
+	awk -v group=$* -f imports/generate.awk $@.i > $@.tmp
+	cmp -s $@.tmp $@ || mv $@.tmp $@
+	$(RM) $@.i $@.tmp
+
+swell-xwayland-bridge.o: $(IMPORT_DIR)/xwayland-imports.h
+ifndef NOGDK
+swell-generic-gdk.o: swell-dynload.h $(IMPORT_DIR)/gdk-imports.h
+swell-gdi-lice.o: swell-dynload.h $(IMPORT_DIR)/pixbuf-imports.h
+ifndef NOFREETYPE
+swell-gdi-lice.o: $(IMPORT_DIR)/fonts-imports.h
+endif
+endif
+swell.o swell-generic.o swell-generic-gdk.o swell-generic-headless.o: $(SWELL_HEADERS)
 swell-ini.o: $(SWELL_HEADERS)
 swell-wnd-generic.o: $(SWELL_HEADERS)
 swell-dlg-generic.o: $(SWELL_HEADERS)
@@ -184,5 +200,49 @@ libSwell.colortheme: swell-gdi-generic.cpp $(SWELL_HEADERS)
 	$(CXX) $(CFLAGS) -o make-theme -DSWELL__MAKE_THEME swell-gdi-generic.cpp -lpthread
 	./make-theme > libSwell.colortheme
 
+IMPORT_HEADERS = $(patsubst imports/%.imports,$(IMPORT_DIR)/%-imports.h,$(wildcard imports/*.imports))
+
 clean: 
-	-rm -f -- $(OBJS) libSwell$(DLL_EXT) make-theme libSwell.colortheme
+	-rm -f -- $(OBJS) libSwell$(DLL_EXT) make-theme libSwell.colortheme wayland-core-protocol.c $(addsuffix -client-protocol.h,$(WAYLAND_PROTOCOLS)) $(addsuffix -protocol.c,$(WAYLAND_PROTOCOLS))
+	$(RM) $(IMPORT_HEADERS) $(IMPORT_HEADERS:%=%.i) $(IMPORT_HEADERS:%=%.tmp)
+
+ifdef WAYLAND
+ifndef NOGDK
+ifndef GDK2
+ifdef VST3_SDK
+LIBFFI_LIBDIR = $(or $(shell $(PKG_CONFIG) --variable=toolexeclibdir libffi),$(shell $(PKG_CONFIG) --variable=libdir libffi))
+LIBFFI_SONAME = $(shell $(OBJDUMP) -p "$(LIBFFI_LIBDIR)/libffi.so" | awk '$$1=="SONAME" {print $$2}')
+$(IMPORT_DIR)/ffi-imports.h: CFLAGS += -DSWELL_LIBFFI_SONAME='"$(or $(LIBFFI_SONAME),$(error cannot determine the libffi SONAME))"'
+swell-wayland-delegate.o: $(IMPORT_DIR)/wlserver-imports.h
+swell-vst3-wayland.o: $(IMPORT_DIR)/ffi-imports.h
+swell-vst3-wayland.o: CXXFLAGS += -isystem "$(VST3_SDK)"
+swell.o $(WAYLAND_OBJS): swell-vst3-wayland.h
+endif
+$(WAYLAND_OBJS): CXXFLAGS += -std=c++17
+$(WAYLAND_OBJS): $(SWELL_HEADERS) swell-dynload.h swell-wayland.h swell-xwayland-bridge.h \
+  $(IMPORT_DIR)/wlclient-imports.h $(IMPORT_DIR)/wayland-imports.h $(addsuffix -client-protocol.h,$(WAYLAND_PROTOCOLS))
+linux-dmabuf-v1-client-protocol.h linux-dmabuf-v1-protocol.c: $(WAYLAND_PROTOCOLS_DIR)/stable/linux-dmabuf/linux-dmabuf-v1.xml
+linux-drm-syncobj-v1-client-protocol.h linux-drm-syncobj-v1-protocol.c: $(WAYLAND_PROTOCOLS_DIR)/staging/linux-drm-syncobj/linux-drm-syncobj-v1.xml
+$(IMPORT_DIR)/wayland-imports.h: CFLAGS += -imacros glib.h
+wayland-core-protocol.c: $(shell $(PKG_CONFIG) --variable=pkgdatadir wayland-client)/wayland.xml
+xdg-shell-client-protocol.h xdg-shell-protocol.c: $(WAYLAND_PROTOCOLS_DIR)/stable/xdg-shell/xdg-shell.xml
+text-input-unstable-v3-client-protocol.h text-input-unstable-v3-protocol.c: $(WAYLAND_PROTOCOLS_DIR)/unstable/text-input/text-input-unstable-v3.xml
+xdg-activation-v1-client-protocol.h xdg-activation-v1-protocol.c: $(WAYLAND_PROTOCOLS_DIR)/staging/xdg-activation/xdg-activation-v1.xml
+xdg-toplevel-drag-v1-client-protocol.h xdg-toplevel-drag-v1-protocol.c: $(WAYLAND_PROTOCOLS_DIR)/staging/xdg-toplevel-drag/xdg-toplevel-drag-v1.xml
+viewporter-client-protocol.h viewporter-protocol.c: $(WAYLAND_PROTOCOLS_DIR)/stable/viewporter/viewporter.xml
+fractional-scale-v1-client-protocol.h fractional-scale-v1-protocol.c: $(WAYLAND_PROTOCOLS_DIR)/staging/fractional-scale/fractional-scale-v1.xml
+xdg-output-unstable-v1-client-protocol.h xdg-output-unstable-v1-protocol.c: $(WAYLAND_PROTOCOLS_DIR)/unstable/xdg-output/xdg-output-unstable-v1.xml
+cursor-shape-v1-client-protocol.h cursor-shape-v1-protocol.c: $(WAYLAND_PROTOCOLS_DIR)/staging/cursor-shape/cursor-shape-v1.xml
+pointer-warp-v1-client-protocol.h pointer-warp-v1-protocol.c: $(WAYLAND_PROTOCOLS_DIR)/staging/pointer-warp/pointer-warp-v1.xml
+pointer-constraints-unstable-v1-client-protocol.h pointer-constraints-unstable-v1-protocol.c: $(WAYLAND_PROTOCOLS_DIR)/unstable/pointer-constraints/pointer-constraints-unstable-v1.xml
+relative-pointer-unstable-v1-client-protocol.h relative-pointer-unstable-v1-protocol.c: $(WAYLAND_PROTOCOLS_DIR)/unstable/relative-pointer/relative-pointer-unstable-v1.xml
+tablet-unstable-v2-client-protocol.h tablet-unstable-v2-protocol.c: $(WAYLAND_PROTOCOLS_DIR)/unstable/tablet/tablet-unstable-v2.xml
+%-client-protocol.h:
+	$(WAYLAND_SCANNER) client-header $< $@
+%-protocol.c:
+	$(WAYLAND_SCANNER) private-code $< $@
+%-protocol.o: %-protocol.c
+	$(CC) $(CFLAGS) -c -o $@ $<
+endif
+endif
+endif

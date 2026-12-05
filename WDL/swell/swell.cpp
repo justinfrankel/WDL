@@ -36,6 +36,12 @@
 
 
 #include "swell-internal.h"
+#ifdef SWELL_WAYLAND_VST3
+#include "swell-vst3-wayland.h"
+#endif
+#ifndef SWELL_TARGET_OSX
+#include "swell-platform.h"
+#endif
 
 #ifdef SWELL_TARGET_OSX
 #include <Carbon/Carbon.h>
@@ -928,6 +934,14 @@ void *GetProcAddress(HINSTANCE hInst, const char *procName)
 #endif
   if (rec->instptr)  ret=(void *)dlsym(rec->instptr, procName);
   if (ret) rec->lastSymbolRequested=ret;
+#ifdef SWELL_WAYLAND_VST3
+  if (ret && !strcmp(procName, "GetPluginFactory") && swell_platform_is_wayland() &&
+      dlsym(rec->instptr, "ModuleEntry") && dlsym(rec->instptr, "ModuleExit"))
+  {
+    WDL_MutexLock lock(&s_libraryMutex);
+    return swell_vst3_factory(&rec->vst3_factory, ret);
+  }
+#endif
   return ret;
 }
 
@@ -962,6 +976,9 @@ BOOL FreeLibrary(HINSTANCE hInst)
   {
     CFRelease((CFBundleRef)rec->bundleinstptr);
   }
+#endif
+#ifdef SWELL_WAYLAND_VST3
+  if (dofree) swell_vst3_free_factory(rec->vst3_factory);
 #endif
   if (rec->instptr) dlclose(rec->instptr); 
   
@@ -1099,10 +1116,6 @@ void GetTempPath(int bufsz, char *buf)
 const char *g_swell_appname;
 char *g_swell_defini;
 const char *g_swell_fontpangram;
-#ifdef SWELL_TARGET_GDK
-bool swell_gdk_set_fullscreen(HWND, int);
-#endif
-
 int *g_swell_focusrect_color;
 
 void *SWELL_ExtendedAPI(const char *key, void *v)
@@ -1199,27 +1212,31 @@ void *SWELL_ExtendedAPI(const char *key, void *v)
   }
 #ifdef SWELL_TARGET_GDK
   else if (!strcmp(key,"-FULLSCREEN"))
-    return v && swell_gdk_set_fullscreen((HWND)v,0) ? v : NULL;
+    return v && swell_oswindow_set_fullscreen((HWND)v,0) ? v : NULL;
   else if (!strcmp(key,"FULLSCREEN"))
-    return v && swell_gdk_set_fullscreen((HWND)v,1) ? v : NULL;
+    return v && swell_oswindow_set_fullscreen((HWND)v,1) ? v : NULL;
   else if (!strcmp(key,"oFULLSCREEN"))
-    return v && swell_gdk_set_fullscreen((HWND)v,2) ? v : NULL;
+    return v && swell_oswindow_set_fullscreen((HWND)v,2) ? v : NULL;
   else if (!strcmp(key,"activate_app"))
   {
-    void swell_gdk_reactivate_app(void);
-    swell_gdk_reactivate_app();
+    swell_oswindow_reactivate_app((const char *)v);
   }
   else if (!strcmp(key,"PREVENT_SCREENSAVER") || !strcmp(key,"-PREVENT_SCREENSAVER"))
   {
-    void swell_gdk_prevent_screensaver(bool, const char *v);
-    swell_gdk_prevent_screensaver(key[0] != '-', (const char *) v);
+    swell_oswindow_prevent_screensaver(key[0] != '-', (const char *) v);
   }
 #endif
-#ifdef SWELL_SUPPORT_GTK
+#if defined(SWELL_SUPPORT_GTK) || defined(SWELL_TARGET_WAYLAND)
   else if (!strcmp(key,"LOAD_GTK"))
   {
-    bool SWELL_load_gtk(void);
     return SWELL_load_gtk() ? (void*)"OK": NULL;
+  }
+#endif
+#ifdef SWELL_SUPPORT_IME
+  else if (!strcmp(key,"IME_UPDATE") && v && GetFocus() == (HWND)v)
+  {
+    swell_im_set_focus((HWND)v);
+    swell_im_update_candidates_location();
   }
   else if (!strcmp(key,"IME_ENABLED"))
   {
