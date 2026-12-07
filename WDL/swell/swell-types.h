@@ -1079,6 +1079,14 @@ __attribute__ ((visibility ("default"))) BOOL WINAPI DllMain(HINSTANCE hInstDLL,
 #define WM_SWELL_EXTENDED               0x0399 /* wParam = message specific type */
 #define WM_USER                         0x0400
 
+// SWELL_ExtendedAPI("CreateWaylandBridgeWindow",NULL) will return, if supported:
+// HWND (*CreateWaylandBridgeWindow)(HWND viewpar, const RECT*);
+// which supports these messages:
+#define SWELL_WAYLAND_GET_SURFACE         (WM_USER + 0x100) // wParam: wl_display*, returns wl_surface*
+#define SWELL_WAYLAND_GET_PARENT_SURFACE  (WM_USER + 0x101) // wParam: wl_display*, lParam=ViewRect*, returns xdg_surface*
+#define SWELL_WAYLAND_GET_PARENT_TOPLEVEL (WM_USER + 0x102) // wParam: wl_display*, returns xdg_toplevel*
+#define SWELL_WAYLAND_GET_SCALING         (WM_USER + 0x103) // wParam: double *scale. returns 1 if supported.
+
 #define SC_SIZE         0xF000
 #define SC_MOVE         0xF010
 #define SC_CLOSE        0xF060
