@@ -3976,10 +3976,11 @@ doNonInlineIf_:
     
       if (bufOut)
       {
+        const int reverse = !!(rvMode & RETURNVALUE_BOOL_REVERSED);
         int fUse2=0;
-        newblock2 = compileCodeBlockWithRet(ctx,op->parms.parms[1],computTableSize,namespacePathToThis, use_rv, NULL,&fUse2, canHaveDenormalOutput); 
+        newblock2 = compileCodeBlockWithRet(ctx,op->parms.parms[reverse?2:1],computTableSize,namespacePathToThis, use_rv, NULL,&fUse2, canHaveDenormalOutput);
         if (fUse2 > *fpStackUse) *fpStackUse=fUse2;
-        newblock3 = compileCodeBlockWithRet(ctx,op->parms.parms[2],computTableSize,namespacePathToThis, use_rv, NULL,&fUse2, canHaveDenormalOutput);
+        newblock3 = compileCodeBlockWithRet(ctx,op->parms.parms[reverse?1:2],computTableSize,namespacePathToThis, use_rv, NULL,&fUse2, canHaveDenormalOutput);
         if (fUse2 > *fpStackUse) *fpStackUse=fUse2;
         if (!newblock2 || !newblock3) RET_MINUS1_FAIL("if subblock gen fail")
     
