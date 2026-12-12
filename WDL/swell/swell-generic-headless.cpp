@@ -104,9 +104,11 @@ void swell_oswindow_manage_headless(HWND hwnd, bool wantfocus)
   }
 }
 
-
-
+void swell_oswindow_begin_drag_headless(HWND) { }
+bool swell_oswindow_from_point_headless(POINT, HWND *) { return false; }
 bool swell_oswindow_can_reuse_headless() { return false; }
+
+void swell_oswindow_end_modal_headless(HWND) { }
 
 void SWELL_RunEvents_headless()
 {
@@ -331,7 +333,7 @@ BOOL EnumDisplayMonitors_headless(HDC, const LPRECT, MONITORENUMPROC, LPARAM) { 
 BOOL GetMonitorInfo_headless(HMONITOR, void *) { return FALSE; }
 void swell_scaling_init_headless(bool) { }
 bool swell_oswindow_set_fullscreen_headless(HWND, int) { return false; }
-void swell_oswindow_reactivate_app_headless() { }
+void swell_oswindow_reactivate_app_headless(const char *) { }
 void swell_oswindow_prevent_screensaver_headless(bool, const char *) { }
 void swell_oswindow_ime_focus_headless(HWND) { }
 void swell_oswindow_ime_update_headless(HWND, HWND, const RECT *, const char *, int, int) { }

@@ -14,6 +14,12 @@ gdk_x11_drawable_get_xid
 gdk_x11_window_get_drawable_impl
 #else
 "libgdk-3.so.0"
+#ifdef SWELL_TARGET_WAYLAND
+gdk_display_get_name
+gdk_display_manager_get
+gdk_display_manager_set_default_display
+gdk_display_open
+#endif
 gdk_device_get_position
 gdk_device_get_window_at_position
 gdk_device_manager_get_client_pointer
