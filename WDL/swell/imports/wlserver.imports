@@ -1,7 +1,9 @@
 "libwayland-server.so.0"
 wl_client_add_destroy_listener
 wl_client_create
+wl_client_flush
 wl_client_get_fd
+wl_client_get_object
 wl_client_post_implementation_error
 wl_client_post_no_memory
 wl_display_add_protocol_logger
@@ -15,6 +17,7 @@ wl_event_loop_get_fd
 wl_global_create
 wl_global_destroy
 wl_global_get_name
+wl_global_get_version
 wl_protocol_logger_destroy
 wl_resource_create
 wl_resource_destroy
