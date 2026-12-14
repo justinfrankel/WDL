@@ -8436,7 +8436,11 @@ HTREEITEM TreeView_HitTest(HWND hwnd, TVHITTESTINFO *hti)
   if (!PtInRect(&r,hti->pt)) return NULL;
 
   int y = hti->pt.y + tvs->m_scroll_y + tvs->m_last_row_height;
-  HTREEITEM item = tvs->hitTestItem(&tvs->m_root,&y,NULL);
+  int xo=-tvs->m_last_row_height;
+  HTREEITEM item = tvs->hitTestItem(&tvs->m_root,&y,&xo);
+  if (hti->pt.x < xo + (tvs->m_last_row_height/4)*2+3) hti->flags |= TVHT_ONITEMBUTTON;
+  else hti->flags |= TVHT_ONITEM;
+
   if (!item)
   {
     hti->flags |= TVHT_BELOW;

@@ -6800,7 +6800,16 @@ HTREEITEM TreeView_HitTest(HWND hwnd, TVHITTESTINFO *hti)
     if (x >= r.origin.x && x < r.origin.x+r.size.width && y >= r.origin.y && y < r.origin.y+r.size.height)
     {
       SWELL_DataHold* t = [tv itemAtRow:i];
-      if (t) return (HTREEITEM)[t getValue];
+      if (t)
+      {
+        if (hti)
+        {
+          int offs = ([tv levelForRow:i] + 1) * [tv indentationPerLevel];
+          if (x < offs) hti->flags |= TVHT_ONITEMBUTTON;
+          else hti->flags |= TVHT_ONITEM;
+        }
+        return (HTREEITEM)[t getValue];
+      }
       return 0;
     }
   }
