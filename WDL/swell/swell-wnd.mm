@@ -6687,6 +6687,15 @@ BOOL TreeView_GetItem(HWND hwnd, LPTVITEM pitem)
   return TRUE;
 }
 
+UINT TreeView_GetItemState(HWND h, HTREEITEM item, UINT statemask)
+{
+  TVITEM t = { 0 };
+  t.hItem = item;
+  t.mask = TVIF_STATE;
+  t.stateMask = statemask;
+  return TreeView_GetItem(h, &t) ? t.state : 0;
+}
+
 BOOL TreeView_SetItem(HWND hwnd, LPTVITEM pitem)
 {
   if (WDL_NOT_NORMALLY(!hwnd || ![(id)hwnd isKindOfClass:[SWELL_TreeView class]] || !pitem) || 
@@ -6752,6 +6761,16 @@ BOOL TreeView_SetItem(HWND hwnd, LPTVITEM pitem)
   }
   
   return TRUE;
+}
+
+BOOL TreeView_SetItemState(HWND h, HTREEITEM item, UINT state, UINT statemask)
+{
+  TVITEM t = { 0 };
+  t.hItem = item;
+  t.mask = TVIF_STATE;
+  t.stateMask = statemask;
+  t.state = state;
+  return TreeView_SetItem(h, &t);
 }
 
 HTREEITEM TreeView_HitTest(HWND hwnd, TVHITTESTINFO *hti)

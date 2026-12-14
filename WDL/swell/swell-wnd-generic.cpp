@@ -8391,6 +8391,25 @@ BOOL TreeView_SetItem(HWND hwnd, LPTVITEM pitem)
   return TRUE;
 }
 
+UINT TreeView_GetItemState(HWND h, HTREEITEM item, UINT statemask)
+{
+  TVITEM t = { 0 };
+  t.hItem = item;
+  t.mask = TVIF_STATE;
+  t.stateMask = statemask;
+  return TreeView_GetItem(h, &t) ? t.state : 0;
+}
+BOOL TreeView_SetItemState(HWND h, HTREEITEM item, UINT state, UINT statemask)
+{
+  TVITEM t = { 0 };
+  t.hItem = item;
+  t.mask = TVIF_STATE;
+  t.stateMask = statemask;
+  t.state = state;
+  return TreeView_SetItem(h, &t);
+}
+
+
 HTREEITEM TreeView_HitTest(HWND hwnd, TVHITTESTINFO *hti)
 {
   treeViewState *tvs = hwnd ? (treeViewState *)hwnd->m_private_data : NULL;
