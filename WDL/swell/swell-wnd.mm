@@ -6666,7 +6666,7 @@ void TreeView_SelectItem(HWND hwnd, HTREEITEM item)
 BOOL TreeView_GetItem(HWND hwnd, LPTVITEM pitem)
 {
   if (WDL_NOT_NORMALLY(!hwnd || ![(id)hwnd isKindOfClass:[SWELL_TreeView class]] || !pitem) || 
-      !(pitem->mask & TVIF_HANDLE) || !(pitem->hItem)) return FALSE;
+      !(pitem->hItem)) return FALSE;
   
   HTREEITEM__ *ti = (HTREEITEM__*)pitem->hItem;
   pitem->cChildren = ti->m_haschildren ? 1:0;
@@ -6690,7 +6690,7 @@ BOOL TreeView_GetItem(HWND hwnd, LPTVITEM pitem)
 BOOL TreeView_SetItem(HWND hwnd, LPTVITEM pitem)
 {
   if (WDL_NOT_NORMALLY(!hwnd || ![(id)hwnd isKindOfClass:[SWELL_TreeView class]] || !pitem) || 
-    !(pitem->mask & TVIF_HANDLE) || !(pitem->hItem)) return FALSE;
+    !(pitem->hItem)) return FALSE;
   
   HTREEITEM__ *par=NULL;
   int idx=0;

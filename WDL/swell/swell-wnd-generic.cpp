@@ -8336,8 +8336,7 @@ void TreeView_SelectItem(HWND hwnd, HTREEITEM item)
 BOOL TreeView_GetItem(HWND hwnd, LPTVITEM pitem)
 {
   treeViewState *tvs = hwnd ? (treeViewState *)hwnd->m_private_data : NULL;
-  if (WDL_NOT_NORMALLY(!tvs || !pitem) ||
-      !(pitem->mask & TVIF_HANDLE) || !(pitem->hItem)) return FALSE;
+  if (WDL_NOT_NORMALLY(!tvs || !pitem) || !(pitem->hItem)) return FALSE;
   
   HTREEITEM ti = pitem->hItem;
   pitem->cChildren = ti->m_haschildren ? 1:0;
@@ -8354,8 +8353,7 @@ BOOL TreeView_GetItem(HWND hwnd, LPTVITEM pitem)
 BOOL TreeView_SetItem(HWND hwnd, LPTVITEM pitem)
 {
   treeViewState *tvs = hwnd ? (treeViewState *)hwnd->m_private_data : NULL;
-  if (WDL_NOT_NORMALLY(!tvs || !pitem) ||
-      !(pitem->mask & TVIF_HANDLE) || !(pitem->hItem)) return FALSE;
+  if (WDL_NOT_NORMALLY(!tvs || !pitem) || !(pitem->hItem)) return FALSE;
 
   if (!tvs->findItem(pitem->hItem,NULL,NULL)) return FALSE;
   
