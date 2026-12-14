@@ -5939,8 +5939,17 @@ static LRESULT treeViewWindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPa
             }
           }
         }
+        {
+          NMTREEVIEW nm={{hwnd,(UINT_PTR)hwnd->m_id,NM_CLICK},};
+          SendMessage(GetParent(hwnd),WM_NOTIFY,nm.hdr.idFrom,(LPARAM)&nm);
+        }
       }
     return 0;
+    case WM_LBUTTONDBLCLK:
+      {
+        NMTREEVIEW nm={{hwnd,(UINT_PTR)hwnd->m_id,NM_DBLCLK},};
+        SendMessage(GetParent(hwnd),WM_NOTIFY,nm.hdr.idFrom,(LPARAM)&nm);
+      }
     case WM_MOUSEMOVE:
       if (GetCapture()==hwnd && tvs)
       {
