@@ -5554,6 +5554,7 @@ struct treeViewState
     m_scroll_x=m_scroll_y=m_capmode=m_wheel_remainder=0;
     m_root.m_state = TVIS_EXPANDED;
     m_root.m_haschildren=true;
+    m_status_imagelist = NULL;
   }
   ~treeViewState() 
   {
@@ -5727,6 +5728,19 @@ next_item_in_parent:
         }
         dr.left += sz*2+3;
 
+        if (m_status_imagelist)
+        {
+          const int image_idx = (item->m_state & TVIS_STATEIMAGEMASK)>>16;
+          HICON icon = m_status_imagelist->Get(image_idx);
+          if (icon)
+          {
+            RECT ar = dr;
+            ar.right = ar.left + m_last_row_height;
+            DrawImageInRect(hdc,icon,&ar);
+            dr.left = ar.right;
+          }
+        }
+
         DrawText(hdc,item->m_value ? item->m_value : "",-1,&dr,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_NOPREFIX);
         if (item == m_sel) 
         {
@@ -5829,6 +5843,8 @@ next_item_in_parent:
   int m_scroll_x,m_scroll_y,m_wheel_remainder;
 
   int m_capmode; // HIWORD is 0 for normal (then LOWORD gets 1 set if drag began), 1 for scroll (LOWORD has ypos)
+
+  WDL_PtrList<HGDIOBJ__> *m_status_imagelist;
 };
 
 static LRESULT treeViewWindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
@@ -8495,6 +8511,15 @@ void TreeView_SetBkColor(HWND hwnd, int color)
 void TreeView_SetTextColor(HWND hwnd, int color)
 {
   // todo implement treeview colors
+}
+
+void TreeView_SetImageList(HWND h, HIMAGELIST imagelist, int which)
+{
+  treeViewState *tvs = h ? (treeViewState *)h->m_private_data : NULL;
+  if (WDL_NOT_NORMALLY(!tvs)) return;
+  if (which != TVSIL_STATE) return; // todo
+
+  tvs->m_status_imagelist= (WDL_PtrList<HGDIOBJ__> *)imagelist;
 }
 
 #define IS_CLASSNAME_LISTVIEW_LISTBOX(x) ((x) && (!strcmp(x,"SysListView32") || !strcmp(x,"ListBox")))

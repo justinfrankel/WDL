@@ -229,6 +229,7 @@ typedef struct WindowPropRec
   WDL_PtrList<HTREEITEM__> *m_items;
   NSColor *m_fgColor;
   NSMutableArray *m_selColors;
+  WDL_PtrList<HGDIOBJ__> *m_state_imagelist;
 }
 -(id) init;
 -(void) dealloc;
@@ -870,6 +871,7 @@ struct HTREEITEM__
   char *m_value;
   WDL_PtrList<HTREEITEM__> m_children; // only used in tree mode
   LPARAM m_param;
+  int m_img_idx;
 };
 
 
@@ -1171,6 +1173,7 @@ HTREEITEM__::HTREEITEM__()
 #else
   m_state=0;
 #endif
+  m_img_idx=0;
 }
 HTREEITEM__::~HTREEITEM__()
 {

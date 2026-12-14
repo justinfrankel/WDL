@@ -820,6 +820,7 @@ __attribute__ ((visibility ("default"))) BOOL WINAPI DllMain(HINSTANCE hInstDLL,
 #define LVNI_FOCUSED 2
 #define INDEXTOSTATEIMAGEMASK(x) ((x)<<16)
 #define LVIS_STATEIMAGEMASK (255<<16)
+#define TVIS_STATEIMAGEMASK (255<<16)
 
 #define LVN_FIRST               (0U-100U)       // listview
 #define LVN_LAST                (0U-199U)
@@ -844,7 +845,8 @@ __attribute__ ((visibility ("default"))) BOOL WINAPI DllMain(HINSTANCE hInstDLL,
 #define TCIF_PARAM              0x0008
 //#define TCIF_STATE              0x0010
 
-
+#define TVSIL_NORMAL            0x0000
+#define TVSIL_STATE             0x0002
 
 #define TCN_FIRST               (0U-550U)       // tab control
 #define TCN_LAST                (0U-580U)

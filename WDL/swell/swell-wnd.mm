@@ -465,9 +465,17 @@ STANDARD_CONTROL_NEEDSDISPLAY_IMPL("SysTreeView32")
   HTREEITEM__ *it=(HTREEITEM__ *)[item getValue];
   
   if (!it || !it->m_value) return @"";
- 
-  NSString *str=(NSString *)SWELL_CStringToCFString(it->m_value);    
   
+  NSTableColumn *col = [self outlineTableColumn];
+  SWELL_StatusCell *cell = [col dataCell];
+  if ([cell isKindOfClass:[SWELL_StatusCell class]])
+  {
+    HICON icon = m_state_imagelist->Get(it->m_img_idx);
+    NSImage *img = icon ? (NSImage*)GetNSImageFromHICON(icon) : NULL;
+    [cell setStatusImage:img];
+  }
+
+  NSString *str=(NSString *)SWELL_CStringToCFString(it->m_value);
   return [str autorelease];
 }
 
@@ -6569,7 +6577,29 @@ BOOL TreeView_Expand(HWND hwnd, HTREEITEM item, UINT flag)
   else return FALSE;
 
   return TRUE;
+}
+
+void TreeView_SetImageList(HWND hwnd, HIMAGELIST imagelist, int which)
+{
+  if (WDL_NOT_NORMALLY(!hwnd)) return;
+  SWELL_TreeView *v=(SWELL_TreeView*)hwnd;
   
+  if (which != TVSIL_STATE) return; // todo
+
+  v->m_state_imagelist = (WDL_PtrList<HGDIOBJ__>*) imagelist;
+
+  NSTableColumn *col = [v outlineTableColumn];
+  if (![col isKindOfClass:[SWELL_StatusCell class]])
+  {
+    SWELL_StatusCell *cell=[[SWELL_StatusCell alloc] initNewCell:true];
+    //if (v->m_nsFont) [cell setFont:v->m_nsFont];
+    NSTextFieldCell *oldcell = [col dataCell];
+    if (oldcell) [cell setAlignment:[oldcell alignment]];
+
+    [cell setWraps:NO];
+    [col setDataCell:cell];
+    [cell release];
+  }
 }
 
 HTREEITEM TreeView_GetSelection(HWND hwnd)
@@ -6668,6 +6698,8 @@ BOOL TreeView_GetItem(HWND hwnd, LPTVITEM pitem)
   if (WDL_NOT_NORMALLY(!hwnd || ![(id)hwnd isKindOfClass:[SWELL_TreeView class]] || !pitem) || 
       !(pitem->hItem)) return FALSE;
   
+  SWELL_TreeView *htree = (SWELL_TreeView*)hwnd;
+
   HTREEITEM__ *ti = (HTREEITEM__*)pitem->hItem;
   pitem->cChildren = ti->m_haschildren ? 1:0;
   pitem->lParam = ti->m_param;
@@ -6680,13 +6712,17 @@ BOOL TreeView_GetItem(HWND hwnd, LPTVITEM pitem)
 
   pitem->state=0;
   
+  NSInteger itemRow = [htree rowForItem:ti->m_dh];
+  if (itemRow >= 0 && [htree isRowSelected:itemRow])
+    pitem->state |= TVIS_SELECTED;
+  if ([htree isItemExpanded:ti->m_dh])
+    pitem->state |= TVIS_EXPANDED;
   
-  NSInteger itemRow = [(SWELL_TreeView*)hwnd rowForItem:ti->m_dh];
-  if (itemRow >= 0 && [(SWELL_TreeView*)hwnd isRowSelected:itemRow])
-    pitem->state |= TVIS_SELECTED;   
-  if ([(SWELL_TreeView*)hwnd isItemExpanded:ti->m_dh])
-    pitem->state |= TVIS_EXPANDED;   
-  
+  if (pitem->stateMask & TVIS_STATEIMAGEMASK)
+  {
+    pitem->state |= INDEXTOSTATEIMAGEMASK(ti->m_img_idx);
+  }
+
   return TRUE;
 }
 
@@ -6707,7 +6743,8 @@ BOOL TreeView_SetItem(HWND hwnd, LPTVITEM pitem)
   HTREEITEM__ *par=NULL;
   int idx=0;
   
-  if (![(SWELL_TreeView*)hwnd findItem:pitem->hItem parOut:&par idxOut:&idx]) return FALSE;
+  SWELL_TreeView* htree = (SWELL_TreeView*)hwnd;
+  if (![htree findItem:pitem->hItem parOut:&par idxOut:&idx]) return FALSE;
   
   HTREEITEM__ *ti = (HTREEITEM__*)pitem->hItem;
 
@@ -6728,12 +6765,12 @@ BOOL TreeView_SetItem(HWND hwnd, LPTVITEM pitem)
 
   if ((pitem->mask & TVIF_STATE) && (pitem->stateMask & TVIS_SELECTED))
   {
-    NSInteger itemRow = [(SWELL_TreeView*)hwnd rowForItem:ti->m_dh];
+    NSInteger itemRow = [htree rowForItem:ti->m_dh];
     if (itemRow >= 0)
     {
       if (pitem->state&TVIS_SELECTED)
       {
-        [(SWELL_TreeView*)hwnd selectRowIndexes:[NSIndexSet indexSetWithIndex:itemRow] byExtendingSelection:NO];
+        [htree selectRowIndexes:[NSIndexSet indexSetWithIndex:itemRow] byExtendingSelection:NO];
         
         static int __rent;
         if (!__rent)
@@ -6757,6 +6794,16 @@ BOOL TreeView_SetItem(HWND hwnd, LPTVITEM pitem)
   
   if ((pitem->mask & TVIF_STATE) && (pitem->stateMask & TVIS_EXPANDED))
     TreeView_Expand(hwnd,pitem->hItem,(pitem->state&TVIS_EXPANDED)?TVE_EXPAND:TVE_COLLAPSE);
+
+  if ((pitem->mask & TVIF_STATE) && (pitem->stateMask & TVIS_STATEIMAGEMASK))
+  {
+    int img_idx = (pitem->state & TVIS_STATEIMAGEMASK) >> 16;
+    if (ti->m_img_idx != img_idx)
+    {
+      ti->m_img_idx = img_idx;
+      need_reload = true;
+    }
+  }
 
   if (need_reload)
   {

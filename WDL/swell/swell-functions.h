@@ -489,6 +489,7 @@ SWELL_API_DEFINE(UINT, TreeView_GetItemState, (HWND h, HTREEITEM item, UINT stat
 SWELL_API_DEFINE(BOOL, TreeView_SetItemState, (HWND h, HTREEITEM item, UINT state, UINT statemask))
 SWELL_API_DEFINE(HTREEITEM, TreeView_HitTest, (HWND hwnd, TVHITTESTINFO *hti))
 SWELL_API_DEFINE(BOOL, TreeView_SetIndent,(HWND hwnd, int indent))
+SWELL_API_DEFINE(void, TreeView_SetImageList,(HWND hwnd, HIMAGELIST imagelist, int which))
 
 SWELL_API_DEFINE(HTREEITEM, TreeView_GetParent, (HWND hwnd, HTREEITEM item))
 SWELL_API_DEFINE(HTREEITEM, TreeView_GetChild, (HWND hwnd, HTREEITEM item))
