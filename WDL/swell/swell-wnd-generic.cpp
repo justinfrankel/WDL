@@ -8345,7 +8345,10 @@ BOOL TreeView_GetItem(HWND hwnd, LPTVITEM pitem)
   {
     lstrcpyn_safe(pitem->pszText,ti->m_value?ti->m_value:"",pitem->cchTextMax);
   }
-  pitem->state=(ti == tvs->m_sel ? TVIS_SELECTED : 0) | (ti->m_state & TVIS_EXPANDED);
+  if (pitem->mask & TVIF_STATE)
+  {
+    pitem->state=((ti == tvs->m_sel ? TVIS_SELECTED : 0) | (ti->m_state & ~TVIS_SELECTED)) & pitem->stateMask;
+  }
   
   return TRUE;
 }
@@ -8369,20 +8372,23 @@ BOOL TreeView_SetItem(HWND hwnd, LPTVITEM pitem)
     InvalidateRect(hwnd, 0, FALSE);
   }
  
-  ti->m_state = (ti->m_state & ~pitem->stateMask) | (pitem->state & pitem->stateMask &~ TVIS_SELECTED);
-
-  if (pitem->stateMask & pitem->state & TVIS_SELECTED)
+  if (pitem->mask & TVIF_STATE)
   {
-    tvs->m_sel = ti;
-    static int __rent;
-    if (!__rent)
+    ti->m_state = (ti->m_state & ~pitem->stateMask) | (pitem->state & pitem->stateMask &~ TVIS_SELECTED);
+
+    if (pitem->stateMask & pitem->state & TVIS_SELECTED)
     {
-      __rent++;
-      NMTREEVIEW nm={{hwnd,(UINT_PTR)hwnd->m_id,TVN_SELCHANGED},};
-      nm.itemNew.hItem = ti;
-      nm.itemNew.lParam = ti ? ti->m_param : 0;
-      SendMessage(GetParent(hwnd),WM_NOTIFY,nm.hdr.idFrom,(LPARAM)&nm);
-      __rent--;
+      tvs->m_sel = ti;
+      static int __rent;
+      if (!__rent)
+      {
+        __rent++;
+        NMTREEVIEW nm={{hwnd,(UINT_PTR)hwnd->m_id,TVN_SELCHANGED},};
+        nm.itemNew.hItem = ti;
+        nm.itemNew.lParam = ti ? ti->m_param : 0;
+        SendMessage(GetParent(hwnd),WM_NOTIFY,nm.hdr.idFrom,(LPARAM)&nm);
+        __rent--;
+      }
     }
   }
 

@@ -6675,6 +6675,9 @@ BOOL TreeView_GetItem(HWND hwnd, LPTVITEM pitem)
   {
     lstrcpyn_safe(pitem->pszText,ti->m_value?ti->m_value:"",pitem->cchTextMax);
   }
+
+  if (!(pitem->mask & TVIF_STATE)) return TRUE;
+
   pitem->state=0;
   
   
@@ -6723,7 +6726,7 @@ BOOL TreeView_SetItem(HWND hwnd, LPTVITEM pitem)
     InvalidateRect(hwnd, 0, FALSE);
   }
 
-  if (pitem->stateMask & TVIS_SELECTED)
+  if ((pitem->mask & TVIF_STATE) && (pitem->stateMask & TVIS_SELECTED))
   {
     NSInteger itemRow = [(SWELL_TreeView*)hwnd rowForItem:ti->m_dh];
     if (itemRow >= 0)
@@ -6752,7 +6755,7 @@ BOOL TreeView_SetItem(HWND hwnd, LPTVITEM pitem)
     }
   }
   
-  if (pitem->stateMask & TVIS_EXPANDED)
+  if ((pitem->mask & TVIF_STATE) && (pitem->stateMask & TVIS_EXPANDED))
     TreeView_Expand(hwnd,pitem->hItem,(pitem->state&TVIS_EXPANDED)?TVE_EXPAND:TVE_COLLAPSE);
 
   if (need_reload)
