@@ -136,6 +136,7 @@ static int gdk_options;
 #define OPTION_ALLOW_MAYBE_INACTIVE 16
 #define OPTION_FULLSCREEN_FOR_OWNER_WINDOWS 32
 #define OPTION_FULLSCREEN_DYNAMIC 64
+#define OPTION_LATIN_SHORTCUTS 128
 #define OPTION_IS_WAYLAND 0x20000000
 #define OPTIONS_READ 0x40000000
 
@@ -658,6 +659,9 @@ static void init_options()
     gdk_options = OPTIONS_READ;
     const char *wayland_display = getenv("WAYLAND_DISPLAY");
     if (wayland_display && *wayland_display) gdk_options |= OPTION_IS_WAYLAND;
+
+    if (swell_gdk_option("gdk_latin_shortcuts", "0 (1=retry non-Latin shortcuts on a Latin layout)",0))
+      gdk_options|=OPTION_LATIN_SHORTCUTS;
 
     if (swell_gdk_option("gdk_owned_windows_keep_above", "auto (default is 1)",1))
       gdk_options|=OPTION_KEEP_OWNED_ABOVE;
@@ -1450,6 +1454,28 @@ static guint swell_gdkComposeKeys(GdkEventKey *k) // return 0 if not in composit
 }
 
 
+// Find the unshifted Latin letter on this key in another configured layout.
+// Shift is already represented by FSHIFT. Do not assume a US keymap or group order.
+static guint swell_gdkLatinShortcut(GdkEventKey *k)
+{
+  GdkKeymap *map = gdk_keymap_get_for_display(gdk_window_get_display(k->window));
+  GdkKeymapKey *keys;
+  guint *vals, result = 0;
+  int count;
+  if (gdk_keymap_get_entries_for_keycode(map,k->hardware_keycode,&keys,&vals,&count))
+  {
+    for (int i = 0; i < count; ++i)
+      if (keys[i].group != k->group && keys[i].level == 0 && vals[i] >= 'a' && vals[i] <= 'z')
+      {
+        result = vals[i] - 'a' + 'A';
+        break;
+      }
+    g_free(keys);
+    g_free(vals);
+  }
+  return result;
+}
+
 static void OnKeyEvent(GdkEventKey *k)
 {
   HWND hwnd = swell_oswindow_to_hwnd(k->window);
@@ -1472,6 +1498,7 @@ static void OnKeyEvent(GdkEventKey *k)
   if (k->state&SWELL_WINDOWSKEY_GDK_MASK) modifiers|=FLWIN;
   if (k->state&GDK_SHIFT_MASK) modifiers|=FSHIFT;
 
+  guint shortcut = 0;
   UINT msgtype = k->type == GDK_KEY_PRESS ? WM_KEYDOWN : WM_KEYUP;
 
   bool is_extended = false;
@@ -1545,6 +1572,9 @@ static void OnKeyEvent(GdkEventKey *k)
       {
         guint v = gdk_keyval_to_unicode(kv);
         if (v) kv=v;
+        if ((gdk_options & OPTION_LATIN_SHORTCUTS) && !(k->state & GDK_MOD5_MASK) &&
+            g_unichar_isalpha(v) && g_unichar_get_script(v) != G_UNICODE_SCRIPT_LATIN)
+          shortcut = swell_gdkLatinShortcut(k);
       }
       else
       {
@@ -1560,8 +1590,18 @@ static void OnKeyEvent(GdkEventKey *k)
   INT_PTR extra_flags = 0;
   if (DialogBoxIsActive()) extra_flags |= 1;
 
-  if (SWELLAppMain(SWELLAPP_PROCESSMESSAGE,(INT_PTR)&msg,extra_flags)<=0)
+  // Text input and native bindings get the original event first. Either
+  // callback can destroy the target before we finish dispatching the key.
+  hwnd->Retain();
+  bool handled = SWELLAppMain(SWELLAPP_PROCESSMESSAGE,(INT_PTR)&msg,extra_flags)>0;
+  if (!handled && shortcut && !hwnd->m_hashaddestroy)
+  {
+    MSG alt = { hwnd, msgtype, shortcut, modifiers|FVIRTKEY, };
+    handled = SWELLAppMain(SWELLAPP_PROCESSMESSAGE,(INT_PTR)&alt,extra_flags)>0;
+  }
+  if (!handled && !hwnd->m_hashaddestroy)
     SendMessage(hwnd, msg.message, kv, modifiers);
+  hwnd->Release();
 }
 
 static HWND getMouseTarget(SWELL_OSWINDOW osw, POINT p, const HWND *hwnd_has_osw)
