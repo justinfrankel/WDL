@@ -27,6 +27,15 @@
 
 #include "swell.h"
 #include "swell-internal.h"
+#include "swell-platform.h"
+#ifdef SWELL_TARGET_GDK
+#include <gdk-pixbuf/gdk-pixbuf.h>
+#ifdef SWELL_RUNTIME_IMPORTS
+#define SWELL_DEFINE_IMPORTS
+#include <pixbuf-imports.h>
+#undef SWELL_DEFINE_IMPORTS
+#endif
+#endif
 
 #include "../mutex.h"
 #include "../ptrlist.h"
@@ -47,6 +56,14 @@
 #include <fontconfig/fontconfig.h>
 #else
 #include "../dirscan.h"
+#endif
+
+#ifdef SWELL_RUNTIME_IMPORTS
+#define SWELL_DEFINE_IMPORTS
+#include <fonts-imports.h>
+#undef SWELL_DEFINE_IMPORTS
+#else
+#define swell_load_fonts() true
 #endif
 
 static bool s_freetype_failed;
@@ -406,7 +423,7 @@ HFONT CreateFont(int lfHeight, int lfWidth, int lfEscapement, int lfOrientation,
 #ifdef SWELL_FREETYPE
   if (!s_freetype_failed && !s_freetype) 
   {
-    s_freetype_failed = !!FT_Init_FreeType(&s_freetype);
+    s_freetype_failed = !swell_load_fonts() || FT_Init_FreeType(&s_freetype);
     if (s_freetype)
     {
 #ifdef SWELL_FONTCONFIG
@@ -1107,7 +1124,7 @@ static swell_glyph_cache::glyph *Load_Char(FT_Face face, int c, int flags)
 
 static swell_glyph_cache::glyph *Load_Char_Fallback(HGDIOBJ__ *srcfont, FT_Face face, int c, int flags)
 {
-  if (!FT_Get_Char_Index(face,c))
+  if (!face || !FT_Get_Char_Index(face,c))
   {
     init_glyph_fallbacks();
     // try fallbacks
@@ -1136,7 +1153,7 @@ static swell_glyph_cache::glyph *Load_Char_Fallback(HGDIOBJ__ *srcfont, FT_Face 
     }
   }
 
-  return Load_Char(face,c,flags);
+  return face ? Load_Char(face,c,flags) : NULL;
 }
 #endif
 
@@ -1417,6 +1434,9 @@ HICON LoadNamedImage(const char *name, bool alphaFromMask)
 #ifdef SWELL_TARGET_GDK
   char buf[1024];
   GdkPixbuf *pb = NULL;
+#ifdef SWELL_RUNTIME_IMPORTS
+  if (!swell_load_pixbuf()) return NULL;
+#endif
   if (strstr(name,"/")) 
   {
     lstrcpyn_safe(buf,name,sizeof(buf));
@@ -1977,14 +1997,22 @@ HBITMAP CreateBitmap(int width, int height, int numplanes, int bitsperpixel, uns
 
 HICON CreateIconIndirect(const ICONINFO* iconinfo)
 {
-  if (WDL_NOT_NORMALLY(!iconinfo || !iconinfo->fIcon)) return 0;  
+  if (!iconinfo) return NULL;
   HGDIOBJ__* i=iconinfo->hbmColor;
   if (!HGDIOBJ_VALID(i,TYPE_BITMAP) ) return 0;
 
-  if (!i->typedata) return 0;
+  LICE_IBitmap *image = (LICE_IBitmap *)i->typedata;
+  if (!image) return NULL;
+  if (!iconinfo->fIcon)
+  {
+    if (!image->getBits() || iconinfo->xHotspot >= (DWORD)image->getWidth() ||
+        iconinfo->yHotspot >= (DWORD)image->getHeight())
+      return NULL;
+    return (HICON)swell_create_bitmap_cursor(image, iconinfo->xHotspot, iconinfo->yHotspot);
+  }
 
   LICE_MemBitmap *bm = new LICE_MemBitmap;
-  LICE_Copy(bm,(LICE_IBitmap*)i->typedata);
+  LICE_Copy(bm,image);
 
   HGDIOBJ__* icon=GDP_OBJECT_NEW();
   icon->type=TYPE_BITMAP;
@@ -2095,7 +2123,7 @@ int AddFontResourceEx(LPCTSTR str, DWORD fl, void *pdv)
   if (str && *str)
   {
 #ifdef SWELL_FONTCONFIG
-    if (!s_fontconfig) s_fontconfig = FcInitLoadConfigAndFonts();
+    if (!s_fontconfig && swell_load_fonts()) s_fontconfig = FcInitLoadConfigAndFonts();
     return s_fontconfig && FcConfigAppFontAddFile(s_fontconfig,(const FcChar8 *)str) != FcFalse;
 #else
     if (s_freetype_regfonts.FindSorted(str,sortByFilePart)>=0) return 0;

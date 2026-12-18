@@ -1,0 +1,12 @@
+"libgdk_pixbuf-2.0.so.0"
+gdk_pixbuf_get_bits_per_sample
+gdk_pixbuf_get_has_alpha
+gdk_pixbuf_get_height
+gdk_pixbuf_get_n_channels
+gdk_pixbuf_get_pixels
+gdk_pixbuf_get_rowstride
+gdk_pixbuf_get_width
+gdk_pixbuf_new_from_file
+
+"libgobject-2.0.so.0"
+g_object_unref

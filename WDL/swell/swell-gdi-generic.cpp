@@ -454,18 +454,6 @@ void DrawImageInRect(HDC ctx, HICON img, const RECT *r)
   // todo
 }
 
-void SWELL_SetViewGL(HWND h, char wantGL)
-{
-}
-bool SWELL_GetViewGL(HWND h)
-{
-  return false;
-}
-bool SWELL_SetGLContextToView(HWND h)
-{
-  return false;
-}
-
 BOOL GetObject(HICON icon, int bmsz, void *_bm)
 {
   memset(_bm,0,bmsz);

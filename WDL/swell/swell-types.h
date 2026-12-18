@@ -1079,7 +1079,26 @@ __attribute__ ((visibility ("default"))) BOOL WINAPI DllMain(HINSTANCE hInstDLL,
 #define WM_SWELL_EXTENDED               0x0399 /* wParam = message specific type */
 #define WM_USER                         0x0400
 
+// SWELL_ExtendedAPI("CreateWaylandBridgeWindow",NULL) will return, if supported:
+// HWND (*CreateWaylandBridgeWindow)(HWND viewpar, const RECT*);
+// which supports these messages:
+#define SWELL_WAYLAND_GET_SURFACE         (WM_USER + 0x100) // wParam: wl_display*, returns wl_surface*
+#define SWELL_WAYLAND_GET_PARENT_SURFACE  (WM_USER + 0x101) // wParam: wl_display*, lParam=ViewRect*, returns xdg_surface*
+#define SWELL_WAYLAND_GET_PARENT_TOPLEVEL (WM_USER + 0x102) // wParam: wl_display*, returns xdg_toplevel*
+#define SWELL_WAYLAND_GET_SCALING         (WM_USER + 0x103) // wParam: double *scale. returns 1 if supported.
+
+#define SC_SIZE         0xF000
+#define SC_MOVE         0xF010
 #define SC_CLOSE        0xF060
+
+#define WMSZ_LEFT         1
+#define WMSZ_RIGHT        2
+#define WMSZ_TOP          3
+#define WMSZ_TOPLEFT      4
+#define WMSZ_TOPRIGHT     5
+#define WMSZ_BOTTOM       6
+#define WMSZ_BOTTOMLEFT   7
+#define WMSZ_BOTTOMRIGHT  8
 
 #define HTTRANSPARENT (-1)
 #define HTCAPTION 2
@@ -1182,6 +1201,8 @@ __attribute__ ((visibility ("default"))) BOOL WINAPI DllMain(HINSTANCE hInstDLL,
 #define HTVSCROLL           7
 
 #define WS_EX_LEFTSCROLLBAR     0x00004000L
+#define WS_EX_TRANSPARENT       0x00000020L
+#define WS_EX_LAYERED           0x00080000L
 #define WS_EX_ACCEPTFILES       0x00000010L
 
 #define SIF_RANGE           0x0001
@@ -1326,6 +1347,8 @@ typedef struct tagNMLVCUSTOMDRAW
 #define IDC_SIZEALL MAKEINTRESOURCE(32646)
 #define IDC_SIZENS MAKEINTRESOURCE(32645)
 #define IDC_SIZEWE MAKEINTRESOURCE(32644)
+#define IDC_WAIT MAKEINTRESOURCE(32514)
+#define IDC_APPSTARTING MAKEINTRESOURCE(32650)
 #define IDC_ARROW MAKEINTRESOURCE(32512)
 #define IDC_HAND MAKEINTRESOURCE(32649)
 
