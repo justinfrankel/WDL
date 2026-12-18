@@ -6645,6 +6645,8 @@ int ListView_InsertItem(HWND h, const LVITEM *item)
     if (item->stateMask & LVIS_STATEIMAGEMASK) row->set_img_idx(0,STATEIMAGEMASKTOINDEX(item->state));
     if (item->stateMask & LVIS_SELECTED) lvs->set_sel(idx,!!(item->state&LVIS_SELECTED));
   }
+  if (item->mask&LVIF_IMAGE)
+    row->set_img_idx(0,item->iImage+1);
   InvalidateRect(h,NULL,FALSE);
   return idx;
 }
